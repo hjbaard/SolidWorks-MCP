@@ -99,9 +99,11 @@ is in [`src/solidworks_mcp/guide.md`](https://github.com/hjbaard/SolidWorks-MCP/
   is not used for parts made through the API: make a Y-up part, save it as a
   `.prtdot`, and set that file as the part template under Tools > Options >
   System Options > Default Templates.
-- **Tested on SOLIDWORKS 2026** (3DEXPERIENCE R2026x). The API calls it uses
-  exist since SOLIDWORKS 2020 SP2, so 2020–2025 should work, but that is
-  **untested**. To check your installation, run this with SolidWorks open:
+- **SOLIDWORKS 2020 or newer.** Users confirmed all selftest checks on
+  SOLIDWORKS 2020 (SP5), 2025 and 2026, in English, German, French, Italian,
+  Russian and Chinese; 2024 SP5 passed all but the material check, since
+  fixed. The full test suite runs on SOLIDWORKS 2026 (3DEXPERIENCE R2026x).
+  To check your installation, run this with SolidWorks open:
 
   ```bash
   uvx solidworks-mcp --selftest
@@ -135,9 +137,12 @@ may still change. See [CHANGELOG.md](https://github.com/hjbaard/SolidWorks-MCP/b
 - **A feature returns `{ok: false, error: ...}`** — that is by design: every tool
   fails loud with a readable message rather than silently producing wrong
   geometry. Read the message; it names the likely cause.
-- **Only tested against SOLIDWORKS 2026 (3DEXPERIENCE R2026x).** On other builds the
-  verified enum values or method signatures may differ — re-run
+- **The full test suite runs on SOLIDWORKS 2026 (3DEXPERIENCE R2026x).** On other
+  builds the verified enum values or method signatures may differ — re-run
   `scripts/introspect_api.py` to inspect your installed typelib.
+- **`uvx` fails to download behind a company network** that inspects TLS
+  (certificate errors) — start it with `uvx --system-certs solidworks-mcp`, so
+  it uses the certificates Windows trusts.
 
 ## Development
 
