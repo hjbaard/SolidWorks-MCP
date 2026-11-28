@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- SOLIDWORKS' "input dimension value" option is switched off only while a
+  tool call runs, and put back to what it was when the call ends, also when
+  it failed. It used to be switched off when the server attached and left off
+  for good, so a person working in the same SOLIDWORKS lost their setting. It
+  is a SOLIDWORKS-wide option: a call that attaches (or attaches again after a
+  restart) switches it off too, so no dimension waits on the popup.
+
 ## [0.21.0] — 2026-11-18
 
 ### Changed

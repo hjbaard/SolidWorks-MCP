@@ -538,7 +538,7 @@ under-defined. Verified API facts, each from a live spike:
   names work there, so a wrong name fails silently.
 - Dimensions: select the entities, then `AddHorizontalDimension2` /
   `AddVerticalDimension2` / `AddDiameterDimension2` (the input-value popup is
-  already off, `swInputDimValOnCreate`). Rename via `IDimension.Name`;
+  switched off for every tool call, `swInputDimValOnCreate`). Rename via `IDimension.Name`;
   `GetNameForSelection()` gives `width@Sketch1`, which `set_dimension` takes.
 - The origin, language-independently: the `OriginProfileFeature`'s sketch point.
   Dimensions to it work from any sketch plane (SolidWorks projects it).

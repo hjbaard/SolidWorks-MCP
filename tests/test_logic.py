@@ -430,6 +430,9 @@ class _GoneSolidWorks:
 class _RunningSolidWorks:
     CommandInProgress = False
 
+    def GetUserPreferenceToggle(self, toggle):
+        return False  # "input dimension value" already off: nothing to switch
+
 
 def test_a_restarted_solidworks_is_attached_again(s, monkeypatch):
     """After SolidWorks was restarted the old link answered every call with

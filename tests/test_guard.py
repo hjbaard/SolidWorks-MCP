@@ -9,7 +9,8 @@ import asyncio
 
 import pytest
 
-from solidworks_mcp.constants import SW_DOC_PART
+from solidworks_mcp import binding
+from solidworks_mcp.constants import SW_DOC_PART, SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE
 from solidworks_mcp.errors import SolidWorksError
 from solidworks_mcp.session import SolidWorksSession
 
@@ -113,11 +114,20 @@ class FakeDocument:
 
 
 class FakeSolidWorks:
-    def __init__(self, *titles):
+    def __init__(self, *titles, dimension_input=False):
         self.documents = [FakeDocument(t) for t in titles]
         self.ActiveDoc = self.documents[0]
         self.CommandInProgress = False
         self.activations = []
+        self.toggles = {SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE: dimension_input}
+        self.toggle_writes = []
+
+    def GetUserPreferenceToggle(self, toggle):
+        return self.toggles[toggle]
+
+    def SetUserPreferenceToggle(self, toggle, value):
+        self.toggle_writes.append(value)
+        self.toggles[toggle] = value
 
     def GetDocuments(self):
         return list(self.documents)
@@ -215,3 +225,83 @@ def test_activate_document_keeps_the_document_it_was_asked_for_in_front():
 
     assert session._sw.ActiveDoc.title == "Part1"
     assert session._sw.activations == ["Part1"]
+
+
+# --- "input dimension value" is off during a call, back afterwards ------------
+
+class DimensionSession(RecordingSession):
+    def __init__(self, dimension_input):
+        super().__init__()
+        self._sw = FakeSolidWorks("Part1", dimension_input=dimension_input)
+
+    def dimension_input(self):
+        return self._sw.toggles[SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE]
+
+
+def test_input_dimension_value_is_off_during_a_call_and_back_on_after_it():
+    session = DimensionSession(dimension_input=True)
+    seen = []
+
+    session.run_guarded(lambda: seen.append(session.dimension_input()))
+
+    assert seen == [False], "a dimension made during the call would wait on the popup"
+    assert session.dimension_input() is True, "the person's own setting must come back"
+
+
+def test_input_dimension_value_left_off_is_never_switched_on():
+    session = DimensionSession(dimension_input=False)
+
+    session.run_guarded(lambda: None)
+
+    assert session.dimension_input() is False
+    assert session._sw.toggle_writes == []
+
+
+def test_input_dimension_value_comes_back_after_a_failed_call():
+    session = DimensionSession(dimension_input=True)
+
+    def fails():
+        raise SolidWorksError("FeatureCut4 failed (None).")
+
+    with pytest.raises(SolidWorksError):
+        session.run_guarded(fails)
+
+    assert session.dimension_input() is True
+
+
+def test_input_dimension_value_is_switched_once_for_nested_calls():
+    session = DimensionSession(dimension_input=True)
+
+    session.run_guarded(lambda: session.run_guarded(lambda: None))
+
+    assert session._sw.toggle_writes == [False, True]
+
+
+def test_a_call_that_attaches_switches_input_dimension_value_off_too(monkeypatch):
+    fake = FakeSolidWorks("Part1", dimension_input=True)
+    monkeypatch.setattr(binding, "connect", lambda: fake)
+    monkeypatch.setattr(binding, "module", lambda: None)
+    session = RecordingSession()
+    session.get_status = lambda: {}
+    seen = []
+
+    def attaches():
+        session._ensure()
+        seen.append(fake.toggles[SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE])
+
+    session.run_guarded(attaches)
+
+    assert seen == [False]
+    assert fake.toggles[SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE] is True
+
+
+def test_connecting_outside_a_call_leaves_input_dimension_value_alone(monkeypatch):
+    fake = FakeSolidWorks("Part1", dimension_input=True)
+    monkeypatch.setattr(binding, "connect", lambda: fake)
+    monkeypatch.setattr(binding, "module", lambda: None)
+    session = SolidWorksSession()
+    session.get_status = lambda: {}
+
+    session.connect()
+
+    assert fake.toggle_writes == []
