@@ -305,3 +305,36 @@ def test_connecting_outside_a_call_leaves_input_dimension_value_alone(monkeypatc
     session.connect()
 
     assert fake.toggle_writes == []
+
+
+def test_keep_dimension_input_off_switches_it_off_when_attaching_and_leaves_it_off(monkeypatch):
+    """SOLIDWORKS_MCP_KEEP_DIM_INPUT_OFF=1, for several servers on one SolidWorks:
+    the old behaviour, so no server puts the option back while another is in a call."""
+    monkeypatch.setenv(SolidWorksSession.KEEP_DIM_INPUT_OFF, "1")
+    fake = FakeSolidWorks("Part1", dimension_input=True)
+    monkeypatch.setattr(binding, "connect", lambda: fake)
+    monkeypatch.setattr(binding, "module", lambda: None)
+    session = RecordingSession()
+    session.get_status = lambda: {}
+
+    session.connect()
+    assert fake.toggles[SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE] is False, "attaching must switch it off"
+
+    session.run_guarded(lambda: None)
+    assert fake.toggles[SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE] is False, "a call must not put it back on"
+    assert fake.toggle_writes == [False]
+
+
+def test_without_keep_dimension_input_off_a_call_gives_the_option_back(monkeypatch):
+    monkeypatch.delenv(SolidWorksSession.KEEP_DIM_INPUT_OFF, raising=False)
+    fake = FakeSolidWorks("Part1", dimension_input=True)
+    monkeypatch.setattr(binding, "connect", lambda: fake)
+    monkeypatch.setattr(binding, "module", lambda: None)
+    session = RecordingSession()
+    session.get_status = lambda: {}
+
+    session.connect()
+    session.run_guarded(lambda: None)
+
+    assert fake.toggles[SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE] is True
+    assert fake.toggle_writes == [False, True]

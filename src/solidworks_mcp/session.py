@@ -180,6 +180,7 @@ class SolidWorksSession:
         self._guard_depth = 0  # inside run_guarded
         self._previous_active = None  # title of the document a call took the front from
         self._dimension_input_held = None  # this call switched "input dimension value" off
+        self._keep_dimension_input_off = False  # SOLIDWORKS_MCP_KEEP_DIM_INPUT_OFF=1, read in connect()
 
     # --- connection -----------------------------------------------------------
 
@@ -188,11 +189,22 @@ class SolidWorksSession:
             self.connect()
         return self._sw
 
+    # Set to 1 to keep "input dimension value" off for good, as up to 0.21.0:
+    # for several servers on one SolidWorks, where one could put it back on
+    # while another is in the middle of a call.
+    KEEP_DIM_INPUT_OFF = "SOLIDWORKS_MCP_KEEP_DIM_INPUT_OFF"
+
     def connect(self) -> dict:
         """Attach to the running SolidWorks instance."""
         self._sw = binding.connect()
         self._mod = binding.module()
-        if self._guard_depth:
+        self._keep_dimension_input_off = os.environ.get(self.KEEP_DIM_INPUT_OFF, "").strip() == "1"
+        if self._keep_dimension_input_off:
+            try:
+                self._sw.SetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE, False)
+            except pythoncom.com_error:
+                pass
+        elif self._guard_depth:
             # attached inside a tool call: its dimensions need the popup off too
             self._hold_dimension_input()
         return self.get_status()
@@ -205,7 +217,7 @@ class SolidWorksSession:
         another program working in the same SolidWorks keeps their own value:
         run_guarded puts it back when the call ends. Once per call; best-effort.
         """
-        if self._dimension_input_held is not None or self._sw is None:
+        if self._dimension_input_held is not None or self._sw is None or self._keep_dimension_input_off:
             return
         self._dimension_input_held = False
         try:

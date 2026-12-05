@@ -127,6 +127,13 @@ may still change. See [CHANGELOG.md](https://github.com/hjbaard/SolidWorks-MCP/b
   performance* (Tools > Options > System Options > Performance) and restart
   SolidWorks. With it on, `make_drawing` slowed from 8 to 16 s over a series
   of calls and then placed 0 dimensions; with it off it stayed at 7 s.
+- **Several servers (or MCP clients) on one SolidWorks, and a call waits two
+  minutes on the "input dimension value" popup** — each tool call switches that
+  SolidWorks-wide option off and puts it back when it ends, so one server can
+  switch it back on while another is in the middle of a call. Start every
+  server with the environment variable `SOLIDWORKS_MCP_KEEP_DIM_INPUT_OFF=1`:
+  the option is then switched off when the server attaches and left off, as up
+  to 0.21.0.
 - **"No running SolidWorks found" / connection fails** — SolidWorks must be
   *running* before you start the server or run a script; it attaches to the active
   instance via `GetActiveObject` and does not launch one.
