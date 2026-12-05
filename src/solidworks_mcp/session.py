@@ -179,6 +179,8 @@ class SolidWorksSession:
         self._to_wake = []     # (document, [(object, property)]) to switch back on after it
         self._guard_depth = 0  # inside run_guarded
         self._previous_active = None  # title of the document a call took the front from
+        self._dimension_input_held = None  # this call switched "input dimension value" off
+        self._keep_dimension_input_off = False  # SOLIDWORKS_MCP_KEEP_DIM_INPUT_OFF=1, read in connect()
 
     # --- connection -----------------------------------------------------------
 
@@ -187,18 +189,52 @@ class SolidWorksSession:
             self.connect()
         return self._sw
 
+    # Set to 1 to keep "input dimension value" off for good, as up to 0.21.0:
+    # for several servers on one SolidWorks, where one could put it back on
+    # while another is in the middle of a call.
+    KEEP_DIM_INPUT_OFF = "SOLIDWORKS_MCP_KEEP_DIM_INPUT_OFF"
+
     def connect(self) -> dict:
-        """Attach to the running SolidWorks instance and configure it for automation."""
+        """Attach to the running SolidWorks instance."""
         self._sw = binding.connect()
         self._mod = binding.module()
-        self._configure_for_automation()
+        self._keep_dimension_input_off = os.environ.get(self.KEEP_DIM_INPUT_OFF, "").strip() == "1"
+        if self._keep_dimension_input_off:
+            try:
+                self._sw.SetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE, False)
+            except pythoncom.com_error:
+                pass
+        elif self._guard_depth:
+            # attached inside a tool call: its dimensions need the popup off too
+            self._hold_dimension_input()
         return self.get_status()
 
-    def _configure_for_automation(self) -> None:
-        # Suppress the modal "enter dimension value" popup so an unattended run
-        # cannot deadlock waiting for a click. Best-effort.
+    def _hold_dimension_input(self) -> None:
+        """Switch SolidWorks' "input dimension value" off for the current call.
+
+        With it on, a new dimension opens a modal popup and an unattended call
+        waits for a click. It is a SolidWorks-wide option, so a person or
+        another program working in the same SolidWorks keeps their own value:
+        run_guarded puts it back when the call ends. Once per call; best-effort.
+        """
+        if self._dimension_input_held is not None or self._sw is None or self._keep_dimension_input_off:
+            return
+        self._dimension_input_held = False
         try:
-            self._sw.SetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE, False)
+            if self._sw.GetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE):
+                self._sw.SetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE, False)
+                self._dimension_input_held = True
+        except pythoncom.com_error:
+            pass
+
+    def _release_dimension_input(self) -> None:
+        """Put "input dimension value" back on when this call switched it off.
+        Best-effort: a failure here must not hide what the tool returned."""
+        held, self._dimension_input_held = self._dimension_input_held, None
+        if not held or self._sw is None:
+            return
+        try:
+            self._sw.SetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE, True)
         except pythoncom.com_error:
             pass
 
@@ -4087,12 +4123,17 @@ class SolidWorksSession:
         A call that had to bring its document to the front gives it back
         afterwards, also when it failed: a person or another session working in
         SolidWorks keeps the window they were in.
+
+        "Input dimension value" is off while the call runs, so no dimension
+        waits on a popup, and back to what it was afterwards.
         """
         if not self._guard_depth:
             self._previous_active = None
+            self._dimension_input_held = None
         self._guard_depth += 1
         try:
             self._reattach_if_gone()
+            self._hold_dimension_input()
             snapshot = self._history_snapshot()
             busy = self._command_in_progress(True)
             try:
@@ -4112,6 +4153,7 @@ class SolidWorksSession:
             self._guard_depth -= 1
             if not self._guard_depth:
                 self._bring_back_previous_active()
+                self._release_dimension_input()
 
     def _bring_back_previous_active(self) -> None:
         """Make the document a call took the front from the active one again,
