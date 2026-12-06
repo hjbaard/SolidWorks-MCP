@@ -3003,7 +3003,8 @@ class SolidWorksSession:
         centred on the plane. For shapes seen from the side: wedges, windows and
         recesses symmetric about the plane. corner_radii_mm rounds the corners
         as for add_extruded_profile. keep_inside=True cuts away everything
-        OUTSIDE the profile instead (through all): the part becomes what it has
+        OUTSIDE the profile instead (mid-plane, deeper than the whole part:
+        SOLIDWORKS 2027 refuses that cut through all): the part becomes what it has
         in common with the profile seen from that side, so a front view
         extruded and a side view cut this way give a 3D shape. Returns mass
         properties.
@@ -3031,7 +3032,13 @@ class SolidWorksSession:
             model.ClearSelection2(True)
             sk.InsertSketch(True)  # close the sketch, also when a point is rejected
 
-        if depth_mm is None:
+        if keep_inside:
+            # SOLIDWORKS 2027 refuses a flipped cut through all (FeatureCut4 gives None):
+            # a mid-plane cut deeper than the whole part keeps the same inside
+            box = self._bounding_box()
+            reach = 2 * math.dist(box["min_mm"], box["max_mm"]) + 10.0
+            single, t1, t2, d1 = True, SW_END_COND_MID_PLANE, 0, mm_to_m(reach)
+        elif depth_mm is None:
             single, t1, t2, d1 = False, SW_END_COND_THROUGH_ALL, SW_END_COND_THROUGH_ALL, 0.0
         else:
             single, t1, t2, d1 = True, SW_END_COND_MID_PLANE, 0, mm_to_m(depth_mm)

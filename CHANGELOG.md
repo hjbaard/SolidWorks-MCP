@@ -20,6 +20,10 @@ All notable changes to this project are documented here. This project follows
 - A thread library that is not found names the folder SolidWorks searched,
   and says when it does not exist: after an upgrade to SOLIDWORKS 2027 the
   Thread Profiles location still named the 2026 folder, which was gone.
+- `cut_profile_through_plane(..., keep_inside=True)` failed on SOLIDWORKS
+  2027, which refuses a flipped cut through all. It now cuts mid-plane,
+  deeper than the whole part, which keeps the same shape; the cut has a
+  depth a person can see.
 
 ## [0.21.0] — 2026-11-18
 
