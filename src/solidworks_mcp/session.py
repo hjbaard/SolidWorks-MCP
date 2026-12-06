@@ -69,6 +69,7 @@ from .constants import (
     SW_FEATURE_CHAMFER_FLIP,
     SW_FEATURE_SCOPE_ALL_BODIES,
     SW_FILE_LOCATIONS_MATERIALS,
+    SW_FILE_LOCATIONS_THREAD_PROFILES,
     SW_FILLET_OPT_PROPAGATE,
     SW_FILLET_OPT_STRAIGHT_TRANSITION,
     SW_FILLET_OPT_UNIFORM_RADIUS,
@@ -2061,6 +2062,17 @@ class SolidWorksSession:
         raise SolidWorksError(f"The sketch '{name}' starts with no line or arc to loft from.")
 
     @staticmethod
+    def _thread_library_missing(profile: str, folder: str) -> str:
+        """Why a thread library was not found, naming the folder SolidWorks
+        searched: after an upgrade it can still be the old release's, which is
+        gone. Pure, unit-tested."""
+        where = "Tools > Options > System Options > File Locations > Thread Profiles"
+        if not folder or not os.path.isdir(folder):
+            return (f"Thread profile library '{profile}' not found: SolidWorks looks in '{folder}', which does not "
+                    f"exist (left from an older release?). Point {where} at this release's Thread Profiles folder.")
+        return (f"Thread profile library '{profile}' not found: '{folder}' has no '{profile}.sldlfp'. Check {where}.")
+
+    @staticmethod
     def _rib_material_reversed(start, end, toward) -> bool:
         """Whether InsertRib must reverse its material side to grow toward `toward`.
 
@@ -2321,10 +2333,8 @@ class SolidWorksSession:
         data.Type = profile
         library = data.Type  # SolidWorks resolves the name to its .sldlfp file, or '' if missing
         if not library:
-            raise SolidWorksError(
-                f"Thread profile library '{profile}' not found "
-                "(Tools > Options > File Locations > Thread Profiles)."
-            )
+            raise SolidWorksError(self._thread_library_missing(
+                profile, self._sw.GetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES)))
         # SolidWorks accepts ANY size string and silently cuts garbage for an unknown
         # one, so check it against the library's configurations (one per size).
         sizes = list(self._sw.GetConfigurationNames(library) or ())

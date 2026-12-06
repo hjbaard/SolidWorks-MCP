@@ -1125,3 +1125,14 @@ def test_a_read_keeps_the_view_still_without_activating(s, monkeypatch):
     s._model, s._quiet_depth, s._reading = _Document(), 1, 1  # inside run_guarded, in a read
     assert s._require_model() is s._model  # no SolidWorks to activate in: it would fail
     assert stilled == [s._model], "a read left its document's view drawing"
+
+
+def test_a_missing_thread_library_names_the_folder_searched(tmp_path):
+    """After an upgrade to SOLIDWORKS 2027 the thread profiles location still
+    named the 2026 folder, which was gone: 'not found' alone did not say why."""
+    gone = tmp_path / "SOLIDWORKS 2026" / "thread profiles"
+    message = SolidWorksSession._thread_library_missing("Metric Die", str(gone))
+    assert str(gone) in message and "does not exist" in message, message
+    gone.mkdir(parents=True)
+    message = SolidWorksSession._thread_library_missing("Metric Die", str(gone))
+    assert "Metric Die.sldlfp" in message and "does not exist" not in message, message

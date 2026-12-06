@@ -16,6 +16,11 @@ All notable changes to this project are documented here. This project follows
   another is in the middle of a call: set `SOLIDWORKS_MCP_KEEP_DIM_INPUT_OFF=1`
   to keep the previous behaviour (off when the server attaches, left off).
 
+### Fixed
+- A thread library that is not found names the folder SolidWorks searched,
+  and says when it does not exist: after an upgrade to SOLIDWORKS 2027 the
+  Thread Profiles location still named the 2026 folder, which was gone.
+
 ## [0.21.0] — 2026-11-18
 
 ### Changed
