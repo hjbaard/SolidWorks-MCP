@@ -3,7 +3,9 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.22.0] — 2026-12-06
+
+Tested on SOLIDWORKS 2027 SP0: the full test suite passes there.
 
 ### Changed
 - SOLIDWORKS' "input dimension value" option is switched off only while a

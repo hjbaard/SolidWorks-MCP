@@ -40,7 +40,7 @@ it "looks about right".
   `{ok: false, error}` with the cause, never silently wrong geometry.
 - **A fixed, typed tool surface.** There is no "run arbitrary code" tool; the
   agent can only do what the tools allow.
-- **Tested against real SolidWorks.** 764 tests; each feature's integration test
+- **Tested against real SolidWorks.** 776 tests; each feature's integration test
   compares the result with a hand calculation.
 - **Local.** It talks to your running SolidWorks over COM; the server itself
   makes no network calls.
@@ -100,9 +100,10 @@ is in [`src/solidworks_mcp/guide.md`](https://github.com/hjbaard/SolidWorks-MCP/
   `.prtdot`, and set that file as the part template under Tools > Options >
   System Options > Default Templates.
 - **SOLIDWORKS 2020 or newer.** Users confirmed all selftest checks on
-  SOLIDWORKS 2020 (SP5), 2025 and 2026, in English, German, French, Italian,
-  Russian and Chinese; 2024 SP5 passed all but the material check, since
-  fixed. The full test suite runs on SOLIDWORKS 2026 (3DEXPERIENCE R2026x).
+  SOLIDWORKS 2020 (SP5), 2025, 2026 and 2027, in English, German, French,
+  Italian, Russian and Chinese; 2024 SP5 passed all but the material check,
+  since fixed. The full test suite runs on SOLIDWORKS 2027 SP0 (3DEXPERIENCE
+  R2027x), and ran on 2026 up to 0.21.0.
   To check your installation, run this with SolidWorks open:
 
   ```bash
@@ -144,7 +145,7 @@ may still change. See [CHANGELOG.md](https://github.com/hjbaard/SolidWorks-MCP/b
 - **A feature returns `{ok: false, error: ...}`** — that is by design: every tool
   fails loud with a readable message rather than silently producing wrong
   geometry. Read the message; it names the likely cause.
-- **The full test suite runs on SOLIDWORKS 2026 (3DEXPERIENCE R2026x).** On other
+- **The full test suite runs on SOLIDWORKS 2027 (3DEXPERIENCE R2027x).** On other
   builds the verified enum values or method signatures may differ — re-run
   `scripts/introspect_api.py` to inspect your installed typelib.
 - **`uvx` fails to download behind a company network** that inspects TLS
