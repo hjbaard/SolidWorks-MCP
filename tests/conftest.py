@@ -10,6 +10,7 @@ Run only the fast layer with:  pytest -m "not solidworks"
 
 import pytest
 
+from solidworks_mcp.constants import SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE
 from solidworks_mcp.errors import SolidWorksError
 from solidworks_mcp.session import SolidWorksSession
 
@@ -26,7 +27,12 @@ def sw():
     except SolidWorksError as exc:
         pytest.skip(f"SolidWorks not reachable: {exc}")
     before = session._command_in_progress(True)  # as within every tool call the server makes
+    # The tests call tools directly, not through run_guarded: keep SolidWorks'
+    # "input dimension value" popup off for the whole run, then put it back.
+    dimension_input = bool(session._sw.GetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE))
+    session._sw.SetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE, False)
     yield session
+    session._sw.SetUserPreferenceToggle(SW_TOGGLE_INPUT_DIM_VAL_ON_CREATE, dimension_input)
     session._command_in_progress(before)
 
 
