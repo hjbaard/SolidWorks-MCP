@@ -296,6 +296,19 @@ stray drag in SolidWorks can change the part.
   fights; `list_components` lists the mates and their errors, in words.
   `check_motion` fails when nothing moves: then the mate lost a face, or is
   suppressed. `delete_mate` and `suppress_mate` take the name add_mate returns.
+- **Planes, slots, symmetry and width**: a component inserted or copied in
+  fixed is floated with `set_component_fixed(name, False)` before mates place
+  it. `add_plane_mate` mates a face, or a component's own plane
+  (`face="plane:right"`, its mid-plane when the part is drawn about its
+  origin), to the assembly's `front`/`top`/`right` plane, a named plane, or a
+  plane of another component (`plane_comp`). Between two planes SolidWorks
+  picks the side of a distance by their normals, not the nearest position:
+  read the placement back and `flip` when it went the other way. A screw in a
+  slot is `add_slot_mate` (`center`, `distance` from one end, `percent`, or
+  `free`); two parts mirrored about a plane, `add_symmetric_mate`; a tab
+  centred in a groove, `add_width_mate` (it may turn the tab over, so check
+  its box). `list_mates` reads an assembly's mate scheme: which face (`#5`) or
+  plane of which component each mate joins, suppressed or not, to copy it.
   What a moving part sweeps over, to keep another part clear of it:
   `swept_region(part, dimension, values, heights_mm, margin_mm=..., frame=
   "Cover-1")` outlines it in a plane, in the cover's coordinates, as points for

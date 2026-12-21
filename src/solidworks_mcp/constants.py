@@ -219,6 +219,38 @@ SW_MATE_ALIGN_CLOSEST = 2
 # swAddMateError_e -- note NoError is 1, not 0.
 SW_ADD_MATE_NO_ERROR = 1
 
+# Mates to a reference plane (add_plane_mate): the swMateType_e values that take a
+# face or plane against a plane.
+PLANE_MATE_TYPES = {
+    "coincident": 0,     # swMateCOINCIDENT
+    "parallel": 3,       # swMatePARALLEL
+    "distance": 5,       # swMateDISTANCE
+}
+
+# swMateType_e for the mates built from IAssemblyDoc.CreateMateData.
+SW_MATE_SYMMETRIC = 8
+SW_MATE_WIDTH = 11
+SW_MATE_SLOT = 21
+
+# swSlotMateConstraintOptions_e: where along the slot the pin sits.
+SLOT_MATE_CONSTRAINTS = {"free": 0, "center": 1, "distance": 2, "percent": 3}
+
+# swMateWidthOptions_e: where between the width faces the tab sits.
+WIDTH_MATE_CONSTRAINTS = {"center": 0, "free": 1, "distance": 2, "percent": 3}
+
+# swMateType_e by value, to name the mates list_mates reads.
+MATE_TYPE_NAMES = {
+    0: "coincident", 1: "concentric", 2: "perpendicular", 3: "parallel", 4: "tangent",
+    5: "distance", 6: "angle", 7: "unknown", 8: "symmetric", 9: "cam follower", 10: "gear",
+    11: "width", 12: "lock to sketch", 13: "rack pinion", 14: "max mates", 15: "path",
+    16: "lock", 17: "screw", 18: "linear coupler", 19: "universal joint", 20: "coordinate",
+    21: "slot", 22: "hinge", 23: "slider", 24: "profile center", 25: "magnetic",
+}
+
+# swSelectType_e of the references a mate entity holds (IMateEntity2.ReferenceType2).
+MATE_REFERENCE_KINDS = {1: "edge", 2: "face", 3: "vertex", 4: "plane", 5: "axis", 11: "sketch point",
+                        22: "point", 24: "sketch segment"}
+
 # swComponentSuppressionState_e (IComponent2.GetSuppression2): a suppressed
 # component holds no material; a lightweight one has its geometry unloaded.
 SW_COMPONENT_SUPPRESSED = 0
