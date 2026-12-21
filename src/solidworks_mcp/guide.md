@@ -278,6 +278,14 @@ stray drag in SolidWorks can change the part.
   with the nearest point; `inside: true` means the point lies in the material.
   `axis_mm=[[x, y, z], [dx, dy, dz]]` measures to an endless line instead,
   such as the axis of a bolt that is not modelled.
+- **Configurations**: `list_configurations` shows them with the active one
+  and whether the file is open read-only; `add_configuration` copies the
+  active one (or derives from `parent`), `activate_configuration` switches and
+  rebuilds, `delete_configuration` refuses the active one. A file checked in
+  to a vault (PDM) opens read-only: SolidWorks then ignores a delete or an
+  added configuration without a word, so the tools refuse and say why. In an
+  assembly, `set_component_suppression(name, True, configuration="Lite")`
+  suppresses a component in one configuration only.
 - **Colours**: `set_appearance(rgb=[30, 30, 30], component="Frame-1")` in an
   assembly (the part keeps its own colour), `set_appearance(transparency=0.6,
   component=...)` to see what lies behind a cover, `transparency=0` to make
