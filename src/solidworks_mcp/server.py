@@ -1230,6 +1230,93 @@ async def add_mate(comp_a: str, face_a: str, comp_b: str, face_b: str,
 
 
 @mcp.tool()
+async def set_component_fixed(name: str, fixed: bool = True) -> dict:
+    """Fix a component where it is (fixed=True), or float it (fixed=False) so
+    mates can move it; its placement does not change either way.
+
+    A component inserted fixed, or copied in fixed, must float before mates can
+    place it. Only the assembly's own components, not one inside a sub-assembly.
+    """
+    return await _call(_session.set_component_fixed, name, fixed)
+
+
+@mcp.tool()
+async def add_plane_mate(comp: str, face: str, plane: str = "right", plane_comp: str = "",
+                         mate_type: str = "coincident", distance_mm: float = 0.0,
+                         flip: bool = False) -> dict:
+    """Mate a component's face, or one of its own planes, to a reference plane.
+
+    comp/face: the component and its face, chosen as in add_mate ("+x", "#5",
+    "@x,y,z"), or one of the component's own planes: face="plane:right" (its
+    mid-plane, say) or "plane:Plane1". plane: "front", "top", "right" (found by
+    where they lie, in any template language) or a plane's name in the tree;
+    the current assembly's, or those of the component plane_comp. mate_type:
+    "coincident", "distance" (distance_mm; flip for the other side) or
+    "parallel". From a face the distance keeps the side nearest the component;
+    between two planes the side follows the planes' normals, so read the
+    placement back and flip if it went the other way. Centre a part on the assembly's mid-plane with
+    face="plane:right", plane="right". Measured back from the geometry; a mate
+    that does not hold is removed and the components put back.
+    """
+    return await _call(_session.add_plane_mate, comp, face, plane, plane_comp,
+                       mate_type, distance_mm, flip)
+
+
+@mcp.tool()
+async def add_slot_mate(slot_comp: str, slot_face: str, pin_comp: str, pin_face: str,
+                        constraint: str = "free", value: float = 0.0, flip: bool = False) -> dict:
+    """Slot mate: a pin or screw (pin_face, a cylinder) in a slot (slot_face, any
+    face of the slot: its side or its round end), faces chosen as in add_mate.
+
+    constraint: "free" (it slides along the slot), "center" (at the slot's
+    middle), "distance" (value mm from one end; flip for the other end) or
+    "percent" (value 0..100 of the slot's length). A distance or percent mate
+    returns its `dimension` for set_dimension. Removed again if SolidWorks
+    flags it.
+    """
+    return await _call(_session.add_slot_mate, slot_comp, slot_face, pin_comp, pin_face,
+                       constraint, value, flip)
+
+
+@mcp.tool()
+async def add_symmetric_mate(comp_a: str, face_a: str, comp_b: str, face_b: str,
+                             plane: str = "right", plane_comp: str = "") -> dict:
+    """Symmetric mate: planar face_a of comp_a and face_b of comp_b (as in add_mate)
+    mirror each other about a plane: "front", "top", "right" or a plane's name,
+    of the assembly or of component plane_comp. Measured back: both faces lie
+    the same distance from the plane, on opposite sides.
+    """
+    return await _call(_session.add_symmetric_mate, comp_a, face_a, comp_b, face_b,
+                       plane, plane_comp)
+
+
+@mcp.tool()
+async def add_width_mate(comp: str, tab_face_1: str, tab_face_2: str,
+                         width_comp: str, width_face_1: str, width_face_2: str,
+                         constraint: str = "center", value: float = 0.0,
+                         flip: bool = False) -> dict:
+    """Width mate: a tab of comp (two planar faces) between two planar faces of
+    width_comp (a groove, a fork, a gap), faces chosen as in add_mate.
+
+    constraint: "center" (the tab midway; measured back), "free" (it slides
+    between them), "distance" (value mm from one width face; flip for the
+    other) or "percent" (value 0..100).
+    """
+    return await _call(_session.add_width_mate, comp, tab_face_1, tab_face_2,
+                       width_comp, width_face_1, width_face_2, constraint, value, flip)
+
+
+@mcp.tool()
+async def list_mates(include_suppressed: bool = True) -> dict:
+    """List the current assembly's mates with what each one holds: type, the
+    entities it joins (component plus face as its list_faces index "#5", or a
+    plane's name), value, whether it is suppressed in the active configuration,
+    and any error. Read an assembly's mate scheme before copying or repairing it.
+    """
+    return await _call(_session.list_mates, include_suppressed)
+
+
+@mcp.tool()
 async def check_interference() -> dict:
     """Report component pairs whose solids overlap, with the volume in mm^3.
 

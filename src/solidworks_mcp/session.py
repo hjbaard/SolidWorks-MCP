@@ -36,7 +36,11 @@ from .constants import (
     EXPORT_FORMATS,
     IMPORT_FORMATS,
     LENGTH_UNITS,
+    MATE_REFERENCE_KINDS,
+    MATE_TYPE_NAMES,
     MATE_TYPES,
+    PLANE_MATE_TYPES,
+    SLOT_MATE_CONSTRAINTS,
     MCP_MATERIAL_DATABASE,
     RAY_HIT_WIDTH,
     SW_ANGULAR_DIMENSION,
@@ -83,6 +87,9 @@ from .constants import (
     SW_MARK_MIRROR_FEATURE,
     SW_MARK_MIRROR_PLANE,
     SW_MATE_ALIGN_CLOSEST,
+    SW_MATE_SLOT,
+    SW_MATE_SYMMETRIC,
+    SW_MATE_WIDTH,
     SW_MOVE_BEFORE,
     SW_OPEN_DOC_SILENT,
     SW_PREF_DEFAULT_TEMPLATE_ASSEMBLY,
@@ -144,6 +151,7 @@ from .constants import (
     THREAD_PROFILE_EXTERNAL,
     THREAD_PROFILE_INTERNAL,
     VIEWS,
+    WIDTH_MATE_CONSTRAINTS,
 )
 from .errors import SolidWorksError
 from .mesh_tools import area, compare_sections, extents, load_mesh, section, simplify
@@ -7068,6 +7076,469 @@ class SolidWorksSession:
         if key in ("distance", "angle"):
             entry["dimension"] = self._mate_dimension(mate)
         return entry
+
+    # --- fixed / floating, plane, slot, symmetric and width mates, mate listing ---
+
+    def set_component_fixed(self, name: str, fixed: bool = True) -> dict:
+        """Fix a component where it is, or float it (fixed=False) so mates can
+        move it. Its placement does not change either way. Read back after a
+        rebuild. Only the assembly's own components: inside a sub-assembly the
+        fixed state belongs to the sub-assembly's document."""
+        if "/" in (name or ""):
+            raise SolidWorksError(f"'{name}' lies inside a sub-assembly; fix or float it in that sub-assembly. "
+                                  "Here only the assembly's own components can be fixed or floated.")
+        asm = self._require_assembly()
+        model = self._model
+        comp = self._component_by_name(asm, name)
+        was = bool(comp.IsFixed())
+        if was != bool(fixed):
+            model.ClearSelection2(True)
+            selmgr = binding.wrap(model.SelectionManager, self._mod.ISelectionMgr)
+            if not comp.Select4(False, selmgr.CreateSelectData(), False):
+                raise SolidWorksError(f"Could not select component '{comp.Name2}'.")
+            if fixed:
+                asm.FixComponent()
+            else:
+                asm.UnfixComponent()
+            model.ClearSelection2(True)
+            asm.EditRebuild()
+        now = bool(comp.IsFixed())
+        if now != bool(fixed):
+            raise SolidWorksError(f"SolidWorks did not {'fix' if fixed else 'float'} '{comp.Name2}'.")
+        return {"ok": True, "component": comp.Name2, "fixed": now, "was_fixed": was,
+                "placement": self._placement(comp)}
+
+    def _component_features(self, comp) -> list:
+        """A component's features (IFeature, in the assembly's context), in tree order."""
+        features = []
+        feat = binding.wrap(comp.FirstFeature(), self._mod.IFeature)
+        while feat is not None:
+            features.append(feat)
+            feat = binding.wrap(feat.GetNextFeature(), self._mod.IFeature)
+        return features
+
+    def _mate_plane(self, comp, plane: str):
+        """A reference plane of component `comp`, or of the current assembly when
+        comp is None: 'front' / 'top' / 'right' (also 'Front Plane' ...) by where
+        it lies, whatever the template's language, or the name of a plane in the
+        tree ('Plane1'). Returns (IFeature, label)."""
+        features = self._component_features(comp) if comp is not None else list(self._iter_features())
+        planes = [f for f in features if f.GetTypeName2() == "RefPlane"]
+        owner = "the assembly" if comp is None else f"'{comp.Name2}'"
+        named = [p for p in planes if p.Name == plane] or [p for p in planes if p.Name.lower() == str(plane).strip().lower()]
+        if len(named) == 1:
+            return named[0], f"{owner} plane '{named[0].Name}'"
+        key = str(plane).strip().lower()
+        key = key[:-len(" plane")] if key.endswith(" plane") else key
+        if key in self._DEFAULT_PLANE_AXES:
+            axes = self._DEFAULT_PLANE_AXES[key]
+            for feat in planes:
+                if self._lies_along(self._plane_transform(feat), axes):
+                    return feat, f"{owner} {key} plane"
+        raise SolidWorksError(f"No plane '{plane}' in {owner}. Use 'front', 'top', 'right' or one of: "
+                              f"{', '.join(p.Name for p in planes) or 'none'}.")
+
+    def _plane_in_assembly(self, comp, feat):
+        """A reference plane as (point on it, unit normal) in ASSEMBLY coordinates,
+        in metres. IRefPlane.Transform gives a component's plane in the
+        component's own coordinates (verified), so it goes through the
+        component transform like a face does."""
+        data = self._plane_transform(feat)
+        normal, origin = list(data[6:9]), list(data[9:12])
+        if comp is None:
+            return origin, normal
+        xform = self._transform_data(comp)
+        rot, trans = xform[:9], xform[9:12]
+
+        def rotate(v):
+            return [sum(rot[3 * col + row] * v[col] for col in range(3)) for row in range(3)]
+
+        point = rotate(origin)
+        return [point[i] + trans[i] for i in range(3)], rotate(normal)
+
+    @staticmethod
+    def _planes_apart(plane_a, plane_b) -> tuple:
+        """(perpendicular distance mm of b's point from plane a, angle deg between
+        the normals) for two (point, normal) planes in metres."""
+        (point_a, normal_a), (point_b, normal_b) = plane_a, plane_b
+        gap = abs(sum((point_b[i] - point_a[i]) * normal_a[i] for i in range(3)))
+        dot = sum(normal_a[i] * normal_b[i] for i in range(3))
+        return m_to_mm(gap), math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+
+    def _select_marked(self, entities) -> None:
+        """Select (entity, label) pairs with selection mark 1, as AddMate5 takes them."""
+        model = self._model
+        model.ClearSelection2(True)
+        select_data = binding.wrap(model.SelectionManager, self._mod.ISelectionMgr).CreateSelectData()
+        select_data.Mark = 1
+        for entity, label in entities:
+            if not binding.wrap(entity, self._mod.IEntity).Select4(True, select_data):
+                raise SolidWorksError(f"Could not select {label}.")
+
+    def _kept_or_undone(self, asm, mates_before: set, placements: list, finish):
+        """Run the checks after a mate was made; on ANY error remove the new mate
+        and put the components back, so a call that fails half-way never leaves
+        a mate behind to fight the next attempt."""
+        try:
+            return finish()
+        except Exception:
+            if any(m.Name not in mates_before for m in self._mates()):
+                self._undo_mate(asm, mates_before, placements)
+            raise
+
+    def _new_mate_problem(self, mates_before: set) -> str | None:
+        """What SolidWorks flags on the mates made since mates_before, or None."""
+        flagged = [entry for mate in self._mates() if mate.Name not in mates_before
+                   if "error" in (entry := self._mate_entry(mate))]
+        return f"SolidWorks flags the new mate: {flagged}" if flagged else None
+
+    def add_plane_mate(self, comp: str, face: str, plane: str = "right", plane_comp: str = "",
+                       mate_type: str = "coincident", distance_mm: float = 0.0, flip: bool = False) -> dict:
+        """Mate a component's face, or one of its own planes, to a reference plane.
+
+        comp/face: the component and its face, chosen as in add_mate ('+x', '#5',
+        '@x,y,z'), or one of the component's own planes as 'plane:right' /
+        'plane:Plane1' (a mid-plane, say). plane: 'front', 'top', 'right' (found
+        by where they lie, any template language) or a plane's name, of the
+        current assembly, or of the component plane_comp. mate_type:
+        'coincident', 'distance' (distance_mm; flip for the other side) or
+        'parallel'; between two planes SolidWorks picks the side by their
+        normals, not the nearest position, so read it back. Measured back from the geometry after the rebuild; a mate
+        that does not hold what was asked is removed and the components put back.
+        """
+        key = (mate_type or "").lower().strip()
+        if key not in PLANE_MATE_TYPES:
+            raise SolidWorksError(f"Unknown plane mate type '{mate_type}'. Use one of: {sorted(PLANE_MATE_TYPES)}.")
+        if key == "distance" and distance_mm < 0:
+            raise SolidWorksError(f"distance must be >= 0 (got {distance_mm}).")
+        asm = self._require_assembly()
+        first = self._component_by_name(asm, comp)
+        other = self._component_by_name(asm, plane_comp) if plane_comp else None
+        if other is not None and other.Name2 == first.Name2:
+            raise SolidWorksError("A mate constrains two DIFFERENT components; give plane_comp another "
+                                  "component, or leave it empty for the assembly's plane.")
+        selector = (face or "").strip()
+        if selector.lower().startswith("plane:"):
+            own, own_label = self._mate_plane(first, selector[len("plane:"):].strip())
+            own_entity, own_geometry = own, lambda: self._plane_in_assembly(first, own)
+        else:
+            own, part = self._component_face(first, selector)
+            self._check_mate_faces(key if key != "parallel" else "coincident", ((selector, first, own),))
+            own_label = f"face {selector} of '{first.Name2}'"
+            own_entity, own_geometry = own, lambda: self._face_plane_in_assembly(part, own)
+        target, target_label = self._mate_plane(other, plane)
+        movers = [first] + ([other] if other is not None else [])
+        placements = [(c, self._transform_data(c)) for c in movers]
+        mates_before = {m.Name for m in self._mates()}
+
+        self._select_marked(((own_entity, own_label), (target, target_label)))
+        distance_m = mm_to_m(distance_mm) if key == "distance" else 0.0
+        result = asm.AddMate5(PLANE_MATE_TYPES[key], SW_MATE_ALIGN_CLOSEST, bool(flip),
+                              distance_m, distance_m, distance_m, 1.0, 1.0, 0.0, 0.0, 0.0,
+                              False, False, 0, 0)
+        self._model.ClearSelection2(True)
+        mate, status = (result[0], result[-1]) if isinstance(result, tuple) else (result, None)
+        if mate is None or (status is not None and int(status) != SW_ADD_MATE_NO_ERROR):
+            fought = [m.Name for m in self._mates() if m.Name in mates_before and m.GetErrorCode2()[0]]
+            self._undo_mate(asm, mates_before, placements)
+            raise SolidWorksError(
+                f"Plane mate '{key}' of {own_label} to {target_label} failed (AddMate5 status {status}). "
+                + (f"It contradicts {', '.join(fought)}." if fought else
+                   "Does it contradict an existing mate, or is the component fixed?"))
+
+        def finish():
+            asm.EditRebuild()
+            problem = self._new_mate_problem(mates_before)
+            measured_mm, measured_deg = self._planes_apart(
+                self._plane_in_assembly(other, target), own_geometry())
+            if not problem:
+                apart_deg = min(measured_deg, 180.0 - measured_deg)
+                expected_mm = distance_mm if key == "distance" else 0.0
+                if apart_deg > self._MATE_ANGLE_TOLERANCE_DEG:
+                    problem = (f"Mate '{key}' was built but {own_label} and {target_label} are "
+                               f"{apart_deg:.4f} degrees apart instead of parallel.")
+                elif key != "parallel" and abs(measured_mm - expected_mm) > self._MATE_DISTANCE_TOLERANCE_MM:
+                    problem = (f"Mate '{key}' was built but gives {measured_mm:.4f} mm instead of {expected_mm:g} mm "
+                               f"between {own_label} and {target_label}. Try flip=True.")
+            if problem:
+                raise SolidWorksError(problem)
+            entry = {"ok": True,
+                     "mate": next((m.Name for m in self._mates() if m.Name not in mates_before), None),
+                     "mate_type": key, "component": first.Name2, "face": selector,
+                     "plane": target_label,
+                     "placements": {c.Name2: self._placement(c) for c in movers},
+                     "distance_mm": round(measured_mm, 6),
+                     "angle_deg": round(min(measured_deg, 180.0 - measured_deg), 6)}
+            if key == "distance":
+                entry["dimension"] = self._mate_dimension(mate)
+            return entry
+
+        return self._kept_or_undone(asm, mates_before, placements, finish)
+
+    def _create_mate(self, asm, mate_type: int, configure, what: str, mates_before: set, placements: list):
+        """Make a mate from IAssemblyDoc.CreateMateData: `configure` fills the
+        data object. Removes it again and raises when SolidWorks refuses it."""
+        data = asm.CreateMateData(mate_type)
+        if data is None:
+            raise SolidWorksError(f"SolidWorks made no mate data for a {what} mate (CreateMateData).")
+        configure(data)
+        self._model.ClearSelection2(True)
+        mate = asm.CreateMate(data)
+        self._model.ClearSelection2(True)
+        if mate is None:
+            fought = [m.Name for m in self._mates() if m.Name in mates_before and m.GetErrorCode2()[0]]
+            self._undo_mate(asm, mates_before, placements)
+            raise SolidWorksError(f"SolidWorks refused the {what} mate"
+                                  + (f": it contradicts {', '.join(fought)}." if fought else
+                                     ". Check the faces, and whether it contradicts an existing mate."))
+        return mate
+
+    @staticmethod
+    def _dispatch_array(entities):
+        return win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, list(entities))
+
+    def add_slot_mate(self, slot_comp: str, slot_face: str, pin_comp: str, pin_face: str,
+                      constraint: str = "free", value: float = 0.0, flip: bool = False) -> dict:
+        """Slot mate: a pin or screw (pin_face, a cylinder) in a slot (slot_face,
+        any face of the slot), faces chosen as in add_mate.
+
+        constraint: 'free' (it slides along the slot), 'center' (at the middle),
+        'distance' (value mm from one end of the slot; flip for the other end)
+        or 'percent' (value 0..100 of the slot's length from one end).
+        """
+        key = (constraint or "").lower().strip()
+        if key not in SLOT_MATE_CONSTRAINTS:
+            raise SolidWorksError(f"Unknown slot constraint '{constraint}'. Use one of: {sorted(SLOT_MATE_CONSTRAINTS)}.")
+        if key == "distance" and value < 0:
+            raise SolidWorksError(f"distance must be >= 0 (got {value}).")
+        if key == "percent" and not 0.0 <= value <= 100.0:
+            raise SolidWorksError(f"percent must be 0..100 (got {value}).")
+        asm = self._require_assembly()
+        slot = self._component_by_name(asm, slot_comp)
+        pin = self._component_by_name(asm, pin_comp)
+        if slot.Name2 == pin.Name2:
+            raise SolidWorksError("A mate constrains two DIFFERENT components.")
+        slot_entity, _ = self._component_face(slot, slot_face)
+        pin_entity, pin_part = self._component_face(pin, pin_face)
+        if not binding.wrap(pin_entity.GetSurface(), self._mod.ISurface).IsCylinder():
+            raise SolidWorksError(f"pin_face {pin.Name2}:{pin_face} is not a cylinder. "
+                                  "list_faces(component=...) shows the cylinders with their index.")
+        placements = [(c, self._transform_data(c)) for c in (slot, pin)]
+        mates_before = {m.Name for m in self._mates()}
+
+        def configure(data):
+            data = binding.wrap(data, self._mod.ISlotMateFeatureData)
+            data.EntitiesToMate = self._dispatch_array((slot_entity, pin_entity))
+            data.MateAlignment = SW_MATE_ALIGN_CLOSEST
+            data.Constraint = SLOT_MATE_CONSTRAINTS[key]
+            if key == "distance":
+                data.Distance = mm_to_m(value)
+            elif key == "percent":
+                data.Percent = float(value)  # 0..100 (verified: 0.25 gave a quarter of a per cent)
+            if flip:
+                data.FlipDirection = True
+
+        mate = self._create_mate(asm, SW_MATE_SLOT, configure, "slot", mates_before, placements)
+
+        def finish():
+            asm.EditRebuild()
+            problem = self._new_mate_problem(mates_before)
+            if problem:
+                raise SolidWorksError(problem)
+            entry = {"ok": True, "mate": binding.wrap(mate, self._mod.IFeature).Name if mate else None,
+                     "mate_type": "slot", "constraint": key, "value": value,
+                     "placements": {c.Name2: self._placement(c) for c in (slot, pin)}}
+            dimensions = self._dimension_entries(self._mate_by_name(entry["mate"])) if entry["mate"] else []
+            if dimensions:
+                entry["dimension"] = dimensions[0]["name"]
+                entry["dimension_value"] = dimensions[0]["value"]
+            return entry
+
+        return self._kept_or_undone(asm, mates_before, placements, finish)
+
+    def add_symmetric_mate(self, comp_a: str, face_a: str, comp_b: str, face_b: str,
+                           plane: str = "right", plane_comp: str = "") -> dict:
+        """Symmetric mate: two planar faces (face_a of comp_a, face_b of comp_b,
+        chosen as in add_mate) mirror each other about a plane: 'front', 'top',
+        'right' or a plane's name, of the assembly or of component plane_comp.
+        Measured back: both faces lie the same distance from the plane, on
+        opposite sides, facing opposite ways."""
+        asm = self._require_assembly()
+        first = self._component_by_name(asm, comp_a)
+        second = self._component_by_name(asm, comp_b)
+        if first.Name2 == second.Name2:
+            raise SolidWorksError("A symmetric mate takes faces of two DIFFERENT components.")
+        other = self._component_by_name(asm, plane_comp) if plane_comp else None
+        face_1, part_1 = self._component_face(first, face_a)
+        face_2, part_2 = self._component_face(second, face_b)
+        self._check_mate_faces("coincident", ((face_a, first, face_1), (face_b, second, face_2)))
+        target, target_label = self._mate_plane(other, plane)
+        movers = [first, second] + ([other] if other is not None and other.Name2 not in (first.Name2, second.Name2) else [])
+        placements = [(c, self._transform_data(c)) for c in movers]
+        mates_before = {m.Name for m in self._mates()}
+
+        def configure(data):
+            data = binding.wrap(data, self._mod.ISymmetricMateFeatureData)
+            data.EntitiesToMate = self._dispatch_array((face_1, face_2))
+            data.SymmetryPlane = target
+            data.MateAlignment = SW_MATE_ALIGN_CLOSEST
+
+        self._create_mate(asm, SW_MATE_SYMMETRIC, configure, "symmetric", mates_before, placements)
+
+        def finish():
+            asm.EditRebuild()
+            problem = self._new_mate_problem(mates_before)
+            mirror = self._plane_in_assembly(other, target)
+            point_m, normal_m = mirror
+            plane_1 = self._face_plane_in_assembly(part_1, face_1)
+            plane_2 = self._face_plane_in_assembly(part_2, face_2)
+            # signed distances from the symmetry plane: equal size, opposite sign
+            side_1 = m_to_mm(sum((plane_1[0][i] - point_m[i]) * normal_m[i] for i in range(3)))
+            side_2 = m_to_mm(sum((plane_2[0][i] - point_m[i]) * normal_m[i] for i in range(3)))
+            if not problem and abs(side_1 + side_2) > self._MATE_DISTANCE_TOLERANCE_MM:
+                problem = (f"Symmetric mate was built but the faces lie {side_1:.4f} and {side_2:.4f} mm "
+                           f"from {target_label}, not mirrored.")
+            if problem:
+                raise SolidWorksError(problem)
+            return {"ok": True,
+                    "mate": next((m.Name for m in self._mates() if m.Name not in mates_before), None),
+                    "mate_type": "symmetric", "components": [first.Name2, second.Name2],
+                    "faces": [face_a, face_b], "plane": target_label,
+                    "distances_mm": [round(side_1, 6), round(side_2, 6)],
+                    "placements": {c.Name2: self._placement(c) for c in movers}}
+
+        return self._kept_or_undone(asm, mates_before, placements, finish)
+
+    def add_width_mate(self, comp: str, tab_face_1: str, tab_face_2: str,
+                       width_comp: str, width_face_1: str, width_face_2: str,
+                       constraint: str = "center", value: float = 0.0, flip: bool = False) -> dict:
+        """Width mate: centre a tab of comp (two planar faces, tab_face_1/2) between
+        two planar faces of width_comp (a groove or a fork, width_face_1/2), faces
+        chosen as in add_mate.
+
+        constraint: 'center' (the tab midway, measured back), 'free' (it slides
+        between the faces), 'distance' (value mm from one width face; flip for
+        the other) or 'percent' (value 0..100 of the free travel).
+        """
+        key = (constraint or "").lower().strip()
+        if key not in WIDTH_MATE_CONSTRAINTS:
+            raise SolidWorksError(f"Unknown width constraint '{constraint}'. Use one of: {sorted(WIDTH_MATE_CONSTRAINTS)}.")
+        if key == "distance" and value < 0:
+            raise SolidWorksError(f"distance must be >= 0 (got {value}).")
+        if key == "percent" and not 0.0 <= value <= 100.0:
+            raise SolidWorksError(f"percent must be 0..100 (got {value}).")
+        asm = self._require_assembly()
+        tab = self._component_by_name(asm, comp)
+        width = self._component_by_name(asm, width_comp)
+        if tab.Name2 == width.Name2:
+            raise SolidWorksError("A width mate takes a tab and a width on two DIFFERENT components.")
+        tab_faces = [self._component_face(tab, s) for s in (tab_face_1, tab_face_2)]
+        width_faces = [self._component_face(width, s) for s in (width_face_1, width_face_2)]
+        self._check_mate_faces("coincident", [(s, tab, f) for s, (f, _) in zip((tab_face_1, tab_face_2), tab_faces)]
+                               + [(s, width, f) for s, (f, _) in zip((width_face_1, width_face_2), width_faces)])
+        placements = [(c, self._transform_data(c)) for c in (tab, width)]
+        mates_before = {m.Name for m in self._mates()}
+
+        def configure(data):
+            data = binding.wrap(data, self._mod.IWidthMateFeatureData)
+            data.WidthSelection = self._dispatch_array(f for f, _ in width_faces)
+            data.TabSelection = self._dispatch_array(f for f, _ in tab_faces)
+            data.ConstraintType = WIDTH_MATE_CONSTRAINTS[key]
+            if key == "distance":
+                data.DistanceFromEnd = mm_to_m(value)
+            elif key == "percent":
+                data.PercentDistanceFromEnd = float(value)
+            if flip:
+                data.FlipDimension = True
+
+        self._create_mate(asm, SW_MATE_WIDTH, configure, "width", mates_before, placements)
+
+        def finish():
+            asm.EditRebuild()
+            problem = self._new_mate_problem(mates_before)
+            planes = [self._face_plane_in_assembly(p, f) for f, p in width_faces + tab_faces]
+            normal = planes[0][1]
+
+            def along(plane):
+                return m_to_mm(sum(plane[0][i] * normal[i] for i in range(3)))
+
+            w1, w2, t1, t2 = (along(p) for p in planes)
+            offset_mm = (t1 + t2) / 2 - (w1 + w2) / 2
+            if not problem and key == "center" and abs(offset_mm) > self._MATE_DISTANCE_TOLERANCE_MM:
+                problem = f"Width mate was built but the tab sits {offset_mm:.4f} mm off the width's centre."
+            if problem:
+                raise SolidWorksError(problem)
+            return {"ok": True,
+                    "mate": next((m.Name for m in self._mates() if m.Name not in mates_before), None),
+                    "mate_type": "width", "constraint": key, "value": value,
+                    "tab_offset_from_centre_mm": round(offset_mm, 6),
+                    "placements": {c.Name2: self._placement(c) for c in (tab, width)}}
+
+        return self._kept_or_undone(asm, mates_before, placements, finish)
+
+    @_reads_only
+    def list_mates(self, include_suppressed: bool = True) -> dict:
+        """Every mate of the current assembly with what it holds: its type, the
+        two (or more) entities it joins (component, and the face as its
+        list_faces index '#5', or the plane's name), its value, whether it is
+        suppressed in the active configuration, and an error SolidWorks flags.
+        Enough to read an assembly's mate scheme and rebuild it elsewhere."""
+        asm = self._require_assembly()
+        mates = []
+        for mate in self._mates():
+            suppressed = bool(mate.IsSuppressed())
+            if suppressed and not include_suppressed:
+                continue
+            entry = self._mate_entry(mate)
+            entry["suppressed"] = suppressed
+            details = binding.wrap(mate.GetSpecificFeature2(), self._mod.IMate2)
+            if details is not None:
+                entry["mate_type"] = MATE_TYPE_NAMES.get(details.Type, f"type {details.Type}")
+                entry["entities"] = [self._mate_entity_entry(asm, details, i)
+                                     for i in range(details.GetMateEntityCount())]
+            mates.append(entry)
+        return {"ok": True, "count": len(mates), "mates": mates}
+
+    def _mate_entity_entry(self, asm, details, index: int) -> dict:
+        """One entity of a mate: its component and which face or plane of it."""
+        entity = binding.wrap(details.MateEntity(index), self._mod.IMateEntity2)
+        if entity is None:
+            return {"missing": True}
+        kind_code = entity.ReferenceType2
+        found = {"kind": MATE_REFERENCE_KINDS.get(kind_code, f"select type {kind_code}")}
+        comp = binding.wrap(entity.ReferenceComponent, self._mod.IComponent2)
+        if comp is not None and comp.IsRoot():  # the assembly's own plane: its root component
+            comp = None
+        found["component"] = comp.Name2 if comp is not None else None  # None: the assembly's own
+        reference = entity.Reference
+        if reference is None:
+            found["broken"] = True
+            return found
+        if found["kind"] == "plane":
+            found["plane"] = binding.wrap(reference, self._mod.IFeature).Name
+        elif found["kind"] == "face" and comp is not None:
+            found["face"] = self._face_selector(comp, binding.wrap(reference, self._mod.IFace2))
+        return found
+
+    def _face_selector(self, comp, face) -> str | None:
+        """The '#n' list_faces index of `face` on the top-level component that
+        holds `comp`, by the part's face order; None when it is not found."""
+        try:
+            key = self._face_order(face)
+        except pythoncom.com_error:
+            return None
+        root = self._top_component(comp)
+        for index, (candidate, part) in enumerate(self._component_faces(root)):
+            if part.Name2 == comp.Name2 and self._face_order(candidate) == key:
+                return f"#{index}"
+        return None
+
+    def _top_component(self, comp):
+        """The assembly's own component that holds `comp` (itself at the top level)."""
+        parent = binding.wrap(comp.GetParent(), self._mod.IComponent2)
+        while parent is not None:
+            comp, parent = parent, binding.wrap(parent.GetParent(), self._mod.IComponent2)
+        return comp
 
     # --- interference ---------------------------------------------------------
 

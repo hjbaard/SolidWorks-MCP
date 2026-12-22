@@ -290,6 +290,12 @@ The server speaks MCP over **stdio**.
 | `replace_component(name, path, reattach_mates)` | Put another file in a component's place, keeping its position and, where they find their faces, its mates |
 | `set_component_transform(name, x_mm, y_mm, z_mm, rx_deg, ry_deg, rz_deg)` | Move/rotate a component; the transform is read back and verified |
 | `add_mate(comp_a, face_a, comp_b, face_b, mate_type, distance_mm, angle_deg, flip)` | Mate two faces (by direction, or `#index` from `list_faces`): `coincident`, `distance`, `parallel`, `perpendicular`, `angle`, or `concentric` between cylinders — measured back afterwards; a refused mate is removed. A distance or angle mate returns its dimension: a joint angle as one number |
+| `set_component_fixed(name, fixed)` | Fix a component where it is, or float it so mates can place it; the placement stays |
+| `add_plane_mate(comp, face, plane, plane_comp, mate_type, distance_mm, flip)` | Mate a face, or one of the component's own planes (`face="plane:right"`), to the assembly's Front/Top/Right plane (found by where it lies, any language), a named plane, or a plane of another component: `coincident`, `distance` or `parallel`, measured back |
+| `add_slot_mate(slot_comp, slot_face, pin_comp, pin_face, constraint, value, flip)` | A pin or screw in a slot: `free`, `center`, `distance` (mm from one end) or `percent` (0..100) |
+| `add_symmetric_mate(comp_a, face_a, comp_b, face_b, plane, plane_comp)` | Two faces mirror each other about a plane, measured back |
+| `add_width_mate(comp, tab_face_1, tab_face_2, width_comp, width_face_1, width_face_2, constraint, value, flip)` | A tab between two faces (a groove, a fork): `center` (measured back), `free`, `distance` or `percent` |
+| `list_mates(include_suppressed)` | Every mate with its type, the entities it joins (component plus face `#index` or plane name), value, suppression and errors |
 | `check_motion(dimension_name, values, distances)` | Step a joint through its range: overlapping pairs and chosen distances per step, the smallest distance and where it occurs, the components that moved |
 | `swept_region(component, dimension, values, heights_mm, axis, margin_mm, tolerance_mm, frame)` | What a component covers in a plane over a joint's range: its outline, with a margin, in the coordinates of the part to cut from |
 | `delete_mate(name)` / `suppress_mate(name, suppress)` | Delete a mate, or suppress it (and bring it back) |

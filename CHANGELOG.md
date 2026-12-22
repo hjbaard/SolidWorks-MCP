@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `set_component_fixed(name, fixed)`: fix a component where it is, or float it
+  so mates can place it.
+- `add_plane_mate`: mate a face, or a component's own plane, to a reference
+  plane of the assembly or of another component (coincident, distance,
+  parallel), measured back from the geometry. Default planes are found by
+  where they lie, so it works with any template language.
+- `add_slot_mate`: a pin or screw in a slot, free, centred, at a distance from
+  one end or at a percentage of the slot.
+- `add_symmetric_mate` and `add_width_mate`: two faces mirrored about a plane,
+  and a tab held between two faces (centred, free, distance or percent).
+- `list_mates`: every mate with its type, the faces (`#index`) and planes it
+  joins, its value, whether it is suppressed and any error.
+- A mate made by these tools that fails any check after it was created is
+  removed again and the components are put back, so it cannot stay behind to
+  fight the next attempt.
+
 ## [0.22.1] — 2026-12-22
 
 ### Fixed
