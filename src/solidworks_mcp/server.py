@@ -104,6 +104,19 @@ async def _call(fn, *args, **kwargs) -> dict:
         return _failure(exc)
 
 
+async def _call_unguarded(fn, *args) -> dict:
+    """Run a session method on the COM thread outside run_guarded: for one that
+    changes which SolidWorks the session holds. run_guarded's per-call settings
+    (command in progress, "input dimension value") would otherwise be switched
+    on one SolidWorks and given back to another."""
+    try:
+        if _worker is None:
+            return fn(*args)
+        return await _worker.call(lambda: fn(*args))
+    except Exception as exc:  # noqa: BLE001 - never leak a stack trace to the agent
+        return _failure(exc)
+
+
 async def _call_without_solidworks(fn, *args) -> dict:
     """Run a session method that only reads files, off the COM thread and
     without attaching to SolidWorks: it works while SolidWorks is gone."""
@@ -130,6 +143,18 @@ def _failure(exc) -> dict:
 async def get_status() -> dict:
     """Report whether SolidWorks is reachable, its revision, this server's version, and the active/current part."""
     return await _call(_session.get_status)
+
+
+@mcp.tool()
+async def set_solidworks_target(instance: str, version: str = "") -> dict:
+    """Choose the SolidWorks this server works in: instance 'own' (a SolidWorks of
+    its own, started when needed and never a person's window) or 'shared' (one
+    already running, maybe the one a person works in); version: a release year
+    ('2023') or '' for any. Attached at once; get_status shows the target.
+    A server started with SOLIDWORKS_MCP_INSTANCE=own refuses 'shared' unless
+    SOLIDWORKS_MCP_ALLOW_SHARED=1. Not undone by a later failing call.
+    """
+    return await _call_unguarded(_session.set_solidworks_target, instance, version)
 
 
 @mcp.tool()

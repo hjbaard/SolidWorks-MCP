@@ -29,7 +29,7 @@ import pythoncom
 import win32com.client
 import win32gui
 
-from . import __version__, binding, free_sketch
+from . import __version__, attach, binding, free_sketch
 from .constants import (
     FEATURE_ERRORS,
     DRAWING_FORMATS,
@@ -362,7 +362,26 @@ class SolidWorksSession:
             "revision": self._revision(),
             "active_document": active_title,
             "current_part": self._model.GetTitle() if self._model is not None else None,
+            "target": attach.current().describe(),
         }
+
+    def set_solidworks_target(self, instance: str, version: str = "") -> dict:
+        """Work in another SolidWorks: 'shared' (a running one, maybe a person's)
+        or 'own' (the server's own, started when needed), optionally of one
+        release. Documents stay open where they are; this server just stops
+        working on them. Attached at once, so a refusal shows here, and the
+        previous target stays."""
+        _, previous = attach.choose(instance, version)
+        old = self._sw, self._model, self._mod, self._to_wake
+        self._sw = self._model = None
+        self._to_wake = []
+        try:
+            self.connect()
+        except Exception:
+            attach.restore(previous)
+            self._sw, self._model, self._mod, self._to_wake = old
+            raise
+        return {**self.get_status(), "previous_target": previous.describe()}
 
     def describe_installation(self) -> dict:
         """What differs between SolidWorks installations: release, language,

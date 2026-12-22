@@ -646,7 +646,7 @@ def _tool_delegations():
             continue
         call = next(n for n in ast.walk(node)
                     if isinstance(n, ast.Call)
-                    and getattr(n.func, "id", None) in ("_call", "_call_without_solidworks"))
+                    and getattr(n.func, "id", None) in ("_call", "_call_without_solidworks", "_call_unguarded"))
         target, *passed = call.args
         yield (node.name,
                [a.arg for a in node.args.args],

@@ -374,6 +374,11 @@ a proven battery socket:
 - SolidWorks' memory grows over long sessions. If it warns about low memory,
   save your work and restart SolidWorks. Never restart it during a run: the COM
   connection breaks and every later call fails.
+- `get_status` shows which SolidWorks you work in (`target`: shared or own,
+  release, process id). Working in a person's window (`set_solidworks_target`
+  with `shared`) is their decision: switch only when they ask, and switch back
+  when done. A server started with its own SolidWorks refuses that switch
+  unless it was allowed at start.
 - Close documents you no longer need; saving over a file that is still open in
   SolidWorks fails. With no current document, `close_part` closes SolidWorks'
   active one if it is saved; `get_status` shows which one that is.
