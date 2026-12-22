@@ -206,6 +206,18 @@ def test_a_document_closed_during_the_call_is_not_brought_back():
     assert session._sw.ActiveDoc.title == "Part1"
 
 
+def test_close_part_without_a_current_document_leaves_the_one_in_front_open():
+    """'Theirs' has no unsaved changes, but the server did not open it."""
+    session = FrontSession()
+    session._model = None
+    session._sw.CloseDoc = session._sw.close
+
+    with pytest.raises(SolidWorksError, match="no current document.*activate_document"):
+        session.run_guarded(session.close_part)
+
+    assert [d.title for d in session._sw.documents] == ["Theirs", "Part1"], "a document was closed"
+
+
 def test_activating_switches_back_once_after_several_steps():
     session = FrontSession()
 

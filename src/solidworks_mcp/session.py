@@ -405,14 +405,16 @@ class SolidWorksSession:
     def close_part(self, save: bool = False) -> dict:
         """Close the current document (part or assembly). CloseDoc never prompts.
 
-        Without a current document it closes SolidWorks' active one, but only
-        when that has no unsaved changes: closing never asks, so they would be
-        lost.
+        Without a current document it refuses: SolidWorks' active one may be a
+        person's or another session's.
         """
         if save:
             raise SolidWorksError("Saving on close is not supported yet; use 'save_part', 'save_assembly' or 'export' first.")
         if self._model is None:
-            return self._close_active_document()
+            raise SolidWorksError(
+                "There is no current document, so nothing was closed. To close another open document "
+                "(list_documents), make it current with activate_document first; closing does not save it."
+            )
         title = self._require_model().GetTitle()
         self._sw.CloseDoc(title)
         self._model = None
@@ -453,20 +455,6 @@ class SolidWorksSession:
         self._require_model()  # SolidWorks' active document too
         self._previous_active = None  # asked for: it stays in front after the call
         return {"ok": True, "current": self._model.GetTitle(), **self._document_entry(self._model)}
-
-    def _close_active_document(self) -> dict:
-        active = binding.wrap(self._ensure().ActiveDoc, self._mod.IModelDoc2)
-        if active is None:
-            raise SolidWorksError("No document is open.")
-        title = active.GetTitle()
-        if active.GetSaveFlag():
-            raise SolidWorksError(
-                f"There is no current document, and SolidWorks' active document '{title}' has unsaved "
-                "changes, so it stays open. Save it in SolidWorks, or open it with open_part or "
-                "open_assembly to work on it."
-            )
-        self._sw.CloseDoc(title)
-        return {"ok": True, "closed": title}
 
     def _write_via_saveas3(self, abs_path: str, document=None) -> None:
         """SaveAs3 `document` (the current one by default) to abs_path, silent,

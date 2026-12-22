@@ -1091,8 +1091,8 @@ async def make_drawing(path: str) -> dict:
 async def close_part(save: bool = False) -> dict:
     """Close the current part or assembly without saving (export/save first if needed).
 
-    With no current document it closes SolidWorks' active one, but only when
-    that has no unsaved changes.
+    With no current document it refuses: SolidWorks' active one may be someone
+    else's. activate_document makes an open document current.
     """
     return await _call(_session.close_part, save)
 

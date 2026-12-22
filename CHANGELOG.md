@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- `close_part` without a current document refuses and closes nothing. It used
+  to close SOLIDWORKS' active document when that had no unsaved changes, which
+  could be a person's or another session's. To close a document the server did
+  not open, make it current with `activate_document` first.
+
 ## [0.22.1] — 2026-12-22
 
 ### Fixed

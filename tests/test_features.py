@@ -807,35 +807,27 @@ def test_a_part_reopened_behind_another_document_can_still_be_cut(part, tmp_path
         part._sw.CloseDoc(other)
 
 
-def test_close_part_without_a_current_document_closes_the_saved_active_one(sw, tmp_path):
+@pytest.mark.parametrize("saved", [True, False])
+def test_close_part_without_a_current_document_closes_nothing(sw, tmp_path, saved):
     """After close_part there is no current document, yet SolidWorks still shows
-    one; closing that took an open_part first. A saved one may simply close."""
+    one. It may be a person's or another session's, so it stays open, saved or not."""
     sw.new_part()
     sw.add_box(10, 10, 10)
-    sw.save_part(str(tmp_path / "saved.sldprt"))
-    sw.new_part()
-    sw.close_part()
-    assert sw.get_status()["current_part"] is None
-
-    closed = sw.close_part()
-
-    assert closed["closed"].lower() == "saved.sldprt", closed
-
-
-def test_close_part_leaves_an_active_document_with_unsaved_work_open(sw):
-    # closing never asks, so unsaved work in SolidWorks' active document would be lost
-    sw.new_part()
-    sw.add_box(10, 10, 10)
-    unsaved = sw.get_status()["current_part"]
+    if saved:
+        sw.save_part(str(tmp_path / "left_open.sldprt"))
+    shown = sw.get_status()["current_part"]
     sw.new_part()
     sw.close_part()
     try:
-        with pytest.raises(SolidWorksError, match="unsaved"):
+        assert sw.get_status()["current_part"] is None
+        with pytest.raises(SolidWorksError, match="no current document"):
             sw.close_part()
-        open_titles = [binding.wrap(d, binding.module().IModelDoc2).GetTitle() for d in sw._sw.GetDocuments()]
-        assert unsaved in open_titles, "the unsaved document was closed"
+        assert shown in [d["title"] for d in sw.list_documents()["documents"]], "another document was closed"
+
+        sw.activate_document(shown)  # the way the error names
+        assert sw.close_part()["closed"] == shown
     finally:
-        sw._sw.CloseDoc(unsaved)
+        sw._sw.CloseDoc(shown)
 
 
 def test_status_names_the_server_version(sw):
