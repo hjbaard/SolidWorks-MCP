@@ -18,6 +18,7 @@ import pythoncom
 import win32com.client
 from win32com.client import gencache
 
+from . import attach
 from .errors import SolidWorksError
 
 # SolidWorks main typelib (sldworks.tlb). Its major version equals the major
@@ -75,19 +76,14 @@ def wrap(obj, cls):
 
 
 def connect():
-    """Attach to a running SolidWorks and return an early-bound ISldWorks.
+    """Attach to SolidWorks (the running one, or the one attach.current() names)
+    and return an early-bound ISldWorks.
 
     Also loads the wrapper module matching that release, which module() returns.
     Raises SolidWorksError with a readable message if SolidWorks is not running.
     """
     global _mod
-    try:
-        raw = win32com.client.GetActiveObject("SldWorks.Application")
-    except pythoncom.com_error as exc:
-        raise SolidWorksError(
-            "No running SolidWorks found. Start SolidWorks and try again. "
-            f"(COM error: {exc})"
-        )
+    raw = attach.find()  # which SolidWorks: see attach.py
     # Read the revision without type info: the matching wrappers aren't loaded yet.
     revision = win32com.client.dynamic.DumbDispatch(raw._oleobj_).RevisionNumber
     _mod = _load_module(revision)

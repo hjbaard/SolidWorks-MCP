@@ -35,7 +35,7 @@ it "looks about right".
   holes, counterbores, slots and pockets on any face; rounded polygon corners; ISO holes from the Hole Wizard; real ISO metric threads;
   fillets, chamfers, shells, patterns, mirrors, ribs, equations and materials. Assemblies
   with mates and interference checks. STEP/STL/3MF export and screenshots.
-  Engraved and embossed text. Work on existing parts: list, delete, suppress and reorder features; read, extrude and cut a person's sketches; import STEP. Colours per part or component. Joints with concentric and angle mates, checked over their range. Printability checks and dimensioned drawings. Planes at any offset or angle. Several bodies per part, combined and split. Variable fillets and full rounds. Free sketches with tangent arcs and splines. 88 tools in total.
+  Engraved and embossed text. Work on existing parts: list, delete, suppress and reorder features; read, extrude and cut a person's sketches; import STEP. Colours per part or component. Joints with concentric and angle mates, checked over their range. Printability checks and dimensioned drawings. Planes at any offset or angle. Several bodies per part, combined and split. Variable fillets and full rounds. Free sketches with tangent arcs and splines. A SolidWorks of its own or a chosen release. 89 tools in total.
 - **It fails loud.** A call that cannot do what was asked returns
   `{ok: false, error}` with the cause, never silently wrong geometry.
 - **A fixed, typed tool surface.** There is no "run arbitrary code" tool; the
@@ -99,6 +99,20 @@ is in [`src/solidworks_mcp/guide.md`](https://github.com/hjbaard/SolidWorks-MCP/
   is not used for parts made through the API: make a Y-up part, save it as a
   `.prtdot`, and set that file as the part template under Tools > Options >
   System Options > Default Templates.
+- **Which SolidWorks it works in.** By default the running one that Windows
+  hands out for `SldWorks.Application`: with several releases installed, the
+  one registered last, which may not be the one you work in. Two environment
+  variables, set in the client's server entry (`"env": {...}`), change that:
+
+  | Variable | Effect |
+  |---|---|
+  | `SOLIDWORKS_MCP_VERSION` | Only that release: a year (`2023`) or revision major (`31`). If two of it run, the server asks you to close one instead of guessing. |
+  | `SOLIDWORKS_MCP_INSTANCE` | `shared` (default): a SolidWorks already running, maybe the one you work in. `own`: a SolidWorks of the server's own, started when needed and reused after a restart; never your window, so you keep working undisturbed. |
+  | `SOLIDWORKS_MCP_ALLOW_SHARED` | `1` lets a server started with `own` switch to a shared SolidWorks with `set_solidworks_target`. Without it the agent cannot move into your window. |
+  | `SOLIDWORKS_MCP_EXE`, `SOLIDWORKS_MCP_STATE_DIR`, `SOLIDWORKS_MCP_START_TIMEOUT` | The SLDWORKS.exe `own` starts (default: the release's registered one), where its process id is kept (`%LOCALAPPDATA%\solidworks-mcp`), and how long to wait for it (300 s). |
+
+  `get_status` reports the target; `set_solidworks_target` switches while the
+  server runs.
 - **SOLIDWORKS 2020 or newer.** Users confirmed all selftest checks on
   SOLIDWORKS 2020 (SP5), 2024 (SP5), 2025, 2026 and 2027, in English, German,
   French, Italian, Spanish, Russian and Chinese; 2019 SP3 passed all but the
@@ -137,7 +151,10 @@ may still change. See [CHANGELOG.md](https://github.com/hjbaard/SolidWorks-MCP/b
   to 0.21.0.
 - **"No running SolidWorks found" / connection fails** — SolidWorks must be
   *running* before you start the server or run a script; it attaches to the active
-  instance via `GetActiveObject` and does not launch one.
+  instance via `GetActiveObject` and does not launch one, unless it was started
+  with `SOLIDWORKS_MCP_INSTANCE=own`.
+- **It works in the wrong SolidWorks release** — set `SOLIDWORKS_MCP_VERSION`
+  (see [Requirements](#requirements-and-compatibility)).
 - **First call is slow or `EnsureModule` errors** — the first COM call generates the
   makepy typelib wrappers under your temp `gen_py` folder. Let it finish; if it gets
   into a bad state, delete the `gen_py` cache and retry. Early binding is mandatory on
@@ -212,7 +229,8 @@ The server speaks MCP over **stdio**.
 
 | Tool | Purpose |
 |---|---|
-| `get_status` | Is SolidWorks reachable? revision, server version, active/current part |
+| `get_status` | Is SolidWorks reachable? revision, server version, active/current part, target (shared/own, release, pid) |
+| `set_solidworks_target(instance, version)` | Work in another SolidWorks: `own` (the server's own) or `shared` (a running one), optionally of one release (`2023`); attached at once |
 | `new_part` | Create a new empty part (becomes current) |
 | `add_box(width_mm, height_mm, depth_mm, name)` | Sketch rectangle + extrude; returns mass properties |
 | `add_cylinder(diameter_mm, height_mm, name)` | Cylinder by revolving a profile 360° about an axis (Y axis) |

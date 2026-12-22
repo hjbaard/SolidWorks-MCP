@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Choose the SolidWorks the server works in. `SOLIDWORKS_MCP_VERSION=2023`
+  (or `31`) uses only that release, also when another one is the registered
+  default. `SOLIDWORKS_MCP_INSTANCE=own` gives the server a SolidWorks of its
+  own: started when needed, reused after a restart (by process id and start
+  time, so a later process with the same id is never taken), never a window a
+  person works in. `set_solidworks_target(instance, version)` switches while
+  the server runs; a server started with `own` switches to a shared one only
+  with `SOLIDWORKS_MCP_ALLOW_SHARED=1`. `get_status` reports the target.
+  Without the variables nothing changes.
+
 ## [0.22.1] — 2026-12-22
 
 ### Fixed
