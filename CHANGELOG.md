@@ -5,6 +5,13 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+- `set_extrusion_end`: change where an existing extrusion or extruded cut
+  ends: a depth, through all (a cut) or up to the next face. `set_dimension`
+  could change a depth, but not turn a blind hole into a through hole. An end
+  the feature cannot take is refused and the part left as it was;
+  `broken_features` names the other features that fail since the change.
+
 ### Changed
 - `close_part` without a current document refuses and closes nothing. It used
   to close SOLIDWORKS' active document when that had no unsaved changes, which

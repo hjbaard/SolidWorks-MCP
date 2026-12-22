@@ -103,6 +103,127 @@ def test_set_dimension_names_the_features_it_breaks(part):
     assert back["broken_features"] == []
 
 
+HOLE_AREA = math.pi * 2 ** 2  # diameter 4
+
+
+def test_a_blind_hole_is_made_through_and_back(part):
+    """set_dimension changes a depth, but not a blind end into a through one."""
+    part.add_box(40, 20, 10)
+    hole = part.add_hole_on_face(4, "+z", 20, 10, 10, depth_mm=5)
+    through = part.set_extrusion_end(hole["feature"], up_to="all")
+    assert vol(through) == pytest.approx(8000 - 10 * HOLE_AREA)
+    assert through["old_end"] == {"end": "blind", "depth_mm": 5} and through["new_end"] == {"end": "all"}
+    assert through["broken_features"] == [] and through["dimensions"] == {}
+    blind = part.set_extrusion_end(hole["feature"], depth_mm=3)
+    assert vol(blind) == pytest.approx(8000 - 3 * HOLE_AREA)
+    deeper = part.set_dimension(blind["dimensions"]["depth"], 4)
+    assert vol(deeper) == pytest.approx(8000 - 4 * HOLE_AREA), "the depth it named is not the hole's"
+
+
+def test_a_cut_up_to_the_next_face_stops_in_the_gap(part):
+    """Two 10 mm plates 10 mm apart, joined by a wall at x 30..40: a hole up to
+    the next face goes through the top plate only, through all both."""
+    part.add_box(40, 20, 30)
+    part.cut_profile_through_plane([[0, -10], [30, -10], [30, -20], [0, -20]], "top")
+    solid = vol(part.get_mass_properties())
+    hole = part.add_hole_on_face(4, "+z", 10, 10, 30)
+    assert vol(hole) == pytest.approx(solid - 20 * HOLE_AREA)
+    assert vol(part.set_extrusion_end(hole["feature"], up_to="next")) == pytest.approx(solid - 10 * HOLE_AREA)
+
+
+def test_a_boss_is_made_to_end_on_the_next_face(part):
+    """A post from z = 30 down, 5 deep, ends in the air; up to next it lands on the block at z = 10."""
+    part.add_box(40, 20, 10)
+    plane = part.add_plane("front", offset_mm=30)["plane"]
+    sketch = part.add_sketch(plane, [5, 5], [{"line": [10, 5]}, {"line": [10, 10]}, {"line": [5, 10]},
+                                             {"line": [5, 5]}])
+    post = part.extrude_sketch(sketch["sketch"], 5, reverse=True)
+    assert vol(post) == pytest.approx(8000 + 25 * 5)
+    assert vol(part.set_extrusion_end(post["feature"], up_to="next")) == pytest.approx(8000 + 25 * 20)
+    assert vol(part.set_extrusion_end(post["feature"], depth_mm=20)) == pytest.approx(8000 + 25 * 20)
+
+
+def test_an_end_the_feature_cannot_take_leaves_it_as_it_was(part):
+    """The block has nothing ahead of it to end on."""
+    box = part.add_box(40, 20, 10)
+    with pytest.raises(SolidWorksError, match="The part is as it was"):
+        part.set_extrusion_end(box["feature"], up_to="next")
+    assert vol(part.get_mass_properties()) == pytest.approx(8000)
+    assert part.rebuild()["rebuild_ok"]
+    assert vol(part.set_dimension(box["depth_dimension"], 12)) == pytest.approx(9600)
+
+
+def test_a_refused_end_puts_back_the_face_it_ended_on(part):
+    """A 5 x 5 post beside the block, from z = 30 down to the level of its top
+    face at z = 10, has no next face below it. Refused, it still ends on that
+    face: it follows when the block grows to 20."""
+    box = part.add_box(40, 20, 10)
+    plane = part.add_plane("front", offset_mm=30)["plane"]
+    sketch = part.add_sketch(plane, [50, 5], [{"line": [55, 5]}, {"line": [55, 10]}, {"line": [50, 10]},
+                                              {"line": [50, 5]}])
+    post = part.extrude_sketch(sketch["sketch"], up_to="@30, 10, 10", reverse=True)
+    assert vol(post) == pytest.approx(8000 + 25 * 20)
+    with pytest.raises(SolidWorksError, match="The part is as it was"):
+        part.set_extrusion_end(post["feature"], up_to="next")
+    assert vol(part.set_dimension(box["depth_dimension"], 20)) == pytest.approx(16000 + 25 * 10)
+    blind = part.set_extrusion_end(post["feature"], depth_mm=5)
+    assert blind["old_end"] == {"end": "face"} and vol(blind) == pytest.approx(16000 + 25 * 5)
+
+
+def test_a_depth_an_equation_drives_is_refused(part):
+    box = part.add_box(40, 20, 10)
+    part.set_equation(f'"{box["depth_dimension"]}" = 10')
+    with pytest.raises(SolidWorksError, match="follows the equation.*The part is as it was"):
+        part.set_extrusion_end(box["feature"], depth_mm=15)
+    assert vol(part.get_mass_properties()) == pytest.approx(8000)
+
+
+def test_set_extrusion_end_names_the_features_it_breaks(part):
+    """A hole in the side of a 30 high block, at z = 25, is off the part once the block is 10 high."""
+    box = part.add_box(40, 20, 30)
+    hole = part.add_hole_on_face(4, "+x", 40, 10, 25)
+    lower = part.set_extrusion_end(box["feature"], depth_mm=10)
+    assert [f["name"] for f in lower["broken_features"]] == [hole["feature"]]
+    assert part.set_extrusion_end(box["feature"], depth_mm=30)["broken_features"] == []
+
+
+def test_the_second_direction_of_an_extrusion_stays(part):
+    """A person's block that also runs 5 mm backwards, set through the API: no tool makes one."""
+    box = part.add_box(40, 20, 10)
+    feature = part._history_feature(box["feature"])
+    data = part._extrusion_data(feature)
+    data.BothDirections = True
+    data.SetEndCondition(False, 0)
+    data.SetDepth(False, 0.005)
+    assert feature.ModifyDefinition(data, part._model, None)
+    assert vol(part.set_extrusion_end(box["feature"], depth_mm=20)) == pytest.approx(800 * (20 + 5))
+
+
+def test_through_all_is_refused_for_a_boss(part):
+    """SolidWorks took it, and made the 10 mm block 1 m long."""
+    box = part.add_box(40, 20, 10)
+    boss = part.add_boss_on_face(6, "+z", 10, 10, 10, 4)
+    for name in (box["feature"], boss["feature"]):
+        with pytest.raises(SolidWorksError, match="through all is for a cut"):
+            part.set_extrusion_end(name, up_to="all")
+
+
+def test_the_end_of_a_suppressed_extrusion_is_refused(part):
+    part.add_box(40, 20, 10)
+    hole = part.add_hole(4, 10, 10)
+    part.suppress_feature(hole["feature"])
+    with pytest.raises(SolidWorksError, match="suppressed"):
+        part.set_extrusion_end(hole["feature"], depth_mm=5)
+
+
+def test_set_extrusion_end_refuses_other_features(part):
+    part.add_box(40, 20, 10)
+    fillet = part.add_fillet(2, "z")
+    for name in (fillet["feature"], part.list_features()["features"][0]["name"]):
+        with pytest.raises(SolidWorksError, match="not an extrusion"):
+            part.set_extrusion_end(name, up_to="all")
+
+
 def test_set_dimension(part):
     box = part.add_box(40, 20, 10)
     assert abs(vol(part.set_dimension(box["depth_dimension"], 25)) - 20000) < 0.01

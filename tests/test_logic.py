@@ -482,6 +482,17 @@ def test_extrude_sketch_ends_at_a_depth_or_the_next_face(s, kwargs, match):
         s.extrude_sketch("Sketch1", **kwargs)
 
 
+@pytest.mark.parametrize("kwargs,match", [
+    ({"depth_mm": 5, "up_to": "all"}, "not both"),
+    ({}, "depth_mm or up_to"),
+    ({"up_to": "wall"}, "Unknown up_to 'wall'"),
+    ({"depth_mm": 0}, "must be > 0"),
+], ids=["both", "neither", "unknown", "zero"])
+def test_set_extrusion_end_takes_a_depth_or_one_of_its_ends(s, kwargs, match):
+    with pytest.raises(SolidWorksError, match=match):
+        s.set_extrusion_end("Extrude", **kwargs)
+
+
 def test_a_face_by_a_point_on_it_reads_three_numbers():
     assert SolidWorksSession._point_selector("@0, -2.5, 20.2") == [0.0, -2.5, 20.2]
     for wrong in ("@1,2", "@a,b,c", "@"):
