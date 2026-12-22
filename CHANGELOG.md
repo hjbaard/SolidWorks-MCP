@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.22.1] — 2026-12-22
 
 ### Fixed
 - A STEP, IGES or Parasolid part could not be imported on SOLIDWORKS 2019

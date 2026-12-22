@@ -40,7 +40,7 @@ it "looks about right".
   `{ok: false, error}` with the cause, never silently wrong geometry.
 - **A fixed, typed tool surface.** There is no "run arbitrary code" tool; the
   agent can only do what the tools allow.
-- **Tested against real SolidWorks.** 776 tests; each feature's integration test
+- **Tested against real SolidWorks.** 781 tests; each feature's integration test
   compares the result with a hand calculation.
 - **Local.** It talks to your running SolidWorks over COM; the server itself
   makes no network calls.
@@ -100,9 +100,9 @@ is in [`src/solidworks_mcp/guide.md`](https://github.com/hjbaard/SolidWorks-MCP/
   `.prtdot`, and set that file as the part template under Tools > Options >
   System Options > Default Templates.
 - **SOLIDWORKS 2020 or newer.** Users confirmed all selftest checks on
-  SOLIDWORKS 2020 (SP5), 2025, 2026 and 2027, in English, German, French,
-  Italian, Russian and Chinese; 2024 SP5 passed all but the material check,
-  since fixed. The full test suite runs on SOLIDWORKS 2027 SP0 (3DEXPERIENCE
+  SOLIDWORKS 2020 (SP5), 2024 (SP5), 2025, 2026 and 2027, in English, German,
+  French, Italian, Spanish, Russian and Chinese; 2019 SP3 passed all but the
+  STEP import, fixed in 0.22.1. The full test suite runs on SOLIDWORKS 2027 SP0 (3DEXPERIENCE
   R2027x), and ran on 2026 up to 0.21.0.
   To check your installation, run this with SolidWorks open:
 
