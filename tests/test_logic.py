@@ -1136,3 +1136,19 @@ def test_a_missing_thread_library_names_the_folder_searched(tmp_path):
     gone.mkdir(parents=True)
     message = SolidWorksSession._thread_library_missing("Metric Die", str(gone))
     assert "Metric Die.sldlfp" in message and "does not exist" not in message, message
+
+
+def test_an_upgrade_leaves_threads_the_new_releases_folder(tmp_path):
+    """Upgrading to SOLIDWORKS 2027 kept the 2026 thread profiles folder in
+    the settings, and that folder was gone: every thread failed."""
+    old = tmp_path / "SOLIDWORKS 2026" / "thread profiles"
+    new = tmp_path / "SOLIDWORKS 2027" / "thread profiles"
+    find = SolidWorksSession._thread_folder_of_release
+    assert find(str(old), "35.0.0") is None, "nothing there yet"
+    new.mkdir(parents=True)
+    assert find(str(old), "35.0.0") == str(new)
+    assert find(str(old), "34.4.0") is None, "another release's folder"
+    assert find(str(tmp_path / "my threads"), "35.0.0") is None
+    assert find("", "35.0.0") is None
+    old.mkdir(parents=True)
+    assert find(str(old), "35.0.0") is None, "a folder that exists is the user's choice"

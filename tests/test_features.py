@@ -11,7 +11,12 @@ import re
 import pytest
 
 from solidworks_mcp import binding
-from solidworks_mcp.constants import SW_FILE_LOCATIONS_MATERIALS, SW_TOGGLE_DISPLAY_PLANES, VIEWS
+from solidworks_mcp.constants import (
+    SW_FILE_LOCATIONS_MATERIALS,
+    SW_FILE_LOCATIONS_THREAD_PROFILES,
+    SW_TOGGLE_DISPLAY_PLANES,
+    VIEWS,
+)
 from solidworks_mcp.errors import SolidWorksError
 
 pytestmark = pytest.mark.solidworks
@@ -422,6 +427,25 @@ def test_internal_thread_cuts_the_iso_groove(part):
     assert abs(removed - expected) < 0.002 * expected, (
         f"removed {removed:.3f} mm^3; an M10x1.5 tapped groove over 12 mm is {expected:.3f}"
     )
+
+
+def test_a_thread_is_cut_while_the_profiles_folder_is_an_older_releases(part):
+    """The setting an upgrade leaves behind; the user's own is put back."""
+    sw = part._sw
+    folder = sw.GetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES)
+    gone = re.sub(r"SOLIDWORKS \d{4}", "SOLIDWORKS 2001", folder)
+    if gone == folder:
+        pytest.skip("the thread profiles are not in a release's own folder")
+    rod = vol(part.add_disc(10, 40))
+    sw.SetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES, gone)
+    try:
+        threaded = vol(part.add_thread("M10x1.5", 0, 0, 40, 20))
+        assert threaded < rod
+        assert sw.GetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES) == gone, "the tool changed a setting"
+        assert part.rebuild()["rebuild_ok"], "the thread does not survive a rebuild once the setting is back"
+        assert vol(part.get_mass_properties()) == pytest.approx(threaded)
+    finally:
+        sw.SetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES, folder)
 
 
 def test_thread_rejects_a_size_solidworks_accepts_silently(part):

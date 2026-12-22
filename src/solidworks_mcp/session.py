@@ -168,6 +168,27 @@ def _reads_only(method):
     return tool
 
 
+def _with_thread_profiles(method):
+    """Run a method that cuts threads with the Thread Profiles location at the
+    running release's folder, when an upgrade left it at an older release's
+    that is gone (2027 kept 2026's). SolidWorks reads the location while it
+    makes the feature, so a full path to the library is not enough. The user's
+    setting is put back afterwards.
+    """
+    @functools.wraps(method)
+    def tool(self, *args, **kwargs):
+        folder = self._ensure().GetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES)
+        own = self._thread_folder_of_release(folder, self._sw.RevisionNumber())
+        if own is None:
+            return method(self, *args, **kwargs)
+        self._sw.SetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES, own)
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self._sw.SetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES, folder)
+    return tool
+
+
 class SolidWorksSession:
     """Holds the SolidWorks connection and the current part document."""
 
@@ -2066,6 +2087,24 @@ class SolidWorksSession:
             break
         raise SolidWorksError(f"The sketch '{name}' starts with no line or arc to loft from.")
 
+    def _use_thread_library(self, data, profile: str) -> str:
+        """Give the thread definition its profile library; returns the .sldlfp path."""
+        data.Type = profile
+        if not data.Type:  # SolidWorks resolves the name to its file, or '' if missing
+            folder = self._sw.GetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES)
+            raise SolidWorksError(self._thread_library_missing(profile, folder))
+        return data.Type
+
+    @staticmethod
+    def _thread_folder_of_release(folder: str, revision: str) -> str | None:
+        """The running release's own thread profiles folder, where the setting
+        names an older release's that is gone. Pure, unit-tested."""
+        if not folder or os.path.isdir(folder):
+            return None
+        year = int(revision.split(".")[0]) + 1992  # revision 35 is SOLIDWORKS 2027
+        own = re.sub(r"SOLIDWORKS \d{4}", f"SOLIDWORKS {year}", folder, flags=re.IGNORECASE)
+        return own if os.path.isdir(own) else None
+
     @staticmethod
     def _thread_library_missing(profile: str, folder: str) -> str:
         """Why a thread library was not found, naming the folder SolidWorks
@@ -2295,6 +2334,7 @@ class SolidWorksSession:
                 found.append((edge_dispatch, m_to_mm(params[6])))
         return found
 
+    @_with_thread_profiles
     def add_thread(self, size: str, x_mm: float, y_mm: float, z_mm: float,
                    length_mm: float, internal: bool = False, name: str = "Thread") -> dict:
         """Cut a real (printable) ISO metric thread with SolidWorks' Thread feature.
@@ -2335,11 +2375,7 @@ class SolidWorksSession:
             raise SolidWorksError("CreateDefinition gave no thread definition (needs SOLIDWORKS 2016 or later).")
         data.InitializeThreadData()
         profile = THREAD_PROFILE_INTERNAL if internal else THREAD_PROFILE_EXTERNAL
-        data.Type = profile
-        library = data.Type  # SolidWorks resolves the name to its .sldlfp file, or '' if missing
-        if not library:
-            raise SolidWorksError(self._thread_library_missing(
-                profile, self._sw.GetUserPreferenceStringValue(SW_FILE_LOCATIONS_THREAD_PROFILES)))
+        library = self._use_thread_library(data, profile)
         # SolidWorks accepts ANY size string and silently cuts garbage for an unknown
         # one, so check it against the library's configurations (one per size).
         sizes = list(self._sw.GetConfigurationNames(library) or ())
@@ -2401,6 +2437,7 @@ class SolidWorksSession:
             return [float(fit)] + [0.0 if through else -1.0] * 11
         return [-1.0, -1.0, -1.0, float(fit)] + [-1.0] * 8  # counterbore/countersink: fit is Value4
 
+    @_with_thread_profiles
     def _coarse_thread_size(self, size: str) -> str:
         """'M3' -> 'M3x0.5': the coarse (largest) pitch the Metric Tap library has."""
         if not re.fullmatch(r"M\d+(?:\.\d+)?", str(size)):
@@ -2410,8 +2447,8 @@ class SolidWorksSession:
         if data is None:
             raise SolidWorksError("CreateDefinition gave no thread definition (needs SOLIDWORKS 2016 or later).")
         data.InitializeThreadData()
-        data.Type = THREAD_PROFILE_INTERNAL
-        sizes = [s for s in (self._sw.GetConfigurationNames(data.Type) or ()) if s.startswith(f"{size}x")]
+        library = self._use_thread_library(data, THREAD_PROFILE_INTERNAL)
+        sizes = [s for s in (self._sw.GetConfigurationNames(library) or ()) if s.startswith(f"{size}x")]
         if not sizes:
             raise SolidWorksError(f"The '{THREAD_PROFILE_INTERNAL}' thread library has no {size} size.")
         return max(sizes, key=lambda s: self._parse_thread_size(s)[1])

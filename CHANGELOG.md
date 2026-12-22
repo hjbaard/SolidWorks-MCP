@@ -10,6 +10,10 @@ All notable changes to this project are documented here. This project follows
   with 3D Interconnect on, its default ("error 1, no reason given"). A
   refused part import is tried once more with it off; the setting is put
   back afterwards. Thanks to @JnLData for the cause and the patch (#29).
+- Threads work after an upgrade that left the Thread Profiles location at
+  an older release's folder, now gone, as SOLIDWORKS 2027 does: the library
+  is found in the running release's own folder. The setting itself stays
+  as it was.
 
 ## [0.22.0] — 2026-12-06
 
