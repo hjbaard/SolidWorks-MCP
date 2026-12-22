@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `list_configurations`, `activate_configuration`, `add_configuration` and
+  `delete_configuration`. A document open read-only (checked in to a vault)
+  is refused with the reason: SolidWorks itself ignores those changes
+  silently. `delete_configuration` also refuses the active and the only
+  configuration, naming what to do.
+- `set_component_suppression(name, suppressed, configuration)`: suppress or
+  resolve a component in the active or a named configuration, read back.
+
 ## [0.22.1] — 2026-12-22
 
 ### Fixed

@@ -272,3 +272,12 @@ IMPORT_FORMATS = {"step", "stp", "iges", "igs", "x_t", "x_b"}
 # extensions (png/jpg/tif) are here because `screenshot` writes via the same
 # SaveAs3 path; .bmp wrote nothing.
 EXPORT_FORMATS = {"step", "stp", "stl", "iges", "igs", "x_t", "x_b", "3mf", "png", "jpg", "tif"}
+
+# Configurations (IConfigurationManager.AddConfiguration2 options, swConfigurationOptions2_e).
+SW_CONFIG_OPTION_DONT_ACTIVATE = 128
+
+# swComponentSuppressionState_e: the state set_component_suppression resolves to.
+SW_COMPONENT_RESOLVED = 2  # swComponentFullyResolved
+
+# swSuppressionError_e, the result of IComponent2.SetSuppression2.
+SUPPRESSION_ERRORS = {0: "bad component", 1: "bad state", 2: "change ok", 3: "change failed"}

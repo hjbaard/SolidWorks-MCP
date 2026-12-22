@@ -278,6 +278,15 @@ The server speaks MCP over **stdio**.
 | `close_part(save)` | Close the current part or assembly; without one, SolidWorks' active document if it is saved |
 | `list_documents` / `activate_document(title)` | The open documents (path, type, unsaved changes) / make one current again, also one never saved |
 
+### Configurations
+
+| Tool | Purpose |
+|---|---|
+| `list_configurations` | The current document's configurations: name, active, description, parent, and whether the file is open read-only |
+| `activate_configuration(name)` | Make a configuration active and rebuild; for an assembly, the components suppressed in it |
+| `add_configuration(name, description, parent, activate)` | Add a configuration (a copy of the active one, or derived from `parent`) |
+| `delete_configuration(name)` | Delete a configuration; refused with the reason for the active one, the only one, or a read-only (checked-in) file |
+
 ### Assembly tools
 
 | Tool | Purpose |
@@ -290,6 +299,7 @@ The server speaks MCP over **stdio**.
 | `replace_component(name, path, reattach_mates)` | Put another file in a component's place, keeping its position and, where they find their faces, its mates |
 | `set_component_transform(name, x_mm, y_mm, z_mm, rx_deg, ry_deg, rz_deg)` | Move/rotate a component; the transform is read back and verified |
 | `add_mate(comp_a, face_a, comp_b, face_b, mate_type, distance_mm, angle_deg, flip)` | Mate two faces (by direction, or `#index` from `list_faces`): `coincident`, `distance`, `parallel`, `perpendicular`, `angle`, or `concentric` between cylinders — measured back afterwards; a refused mate is removed. A distance or angle mate returns its dimension: a joint angle as one number |
+| `set_component_suppression(name, suppressed, configuration)` | Suppress a component, or resolve it again, in the active configuration or a named one (switched back afterwards) |
 | `check_motion(dimension_name, values, distances)` | Step a joint through its range: overlapping pairs and chosen distances per step, the smallest distance and where it occurs, the components that moved |
 | `swept_region(component, dimension, values, heights_mm, axis, margin_mm, tolerance_mm, frame)` | What a component covers in a plane over a joint's range: its outline, with a margin, in the coordinates of the part to cut from |
 | `delete_mate(name)` / `suppress_mate(name, suppress)` | Delete a mate, or suppress it (and bring it back) |

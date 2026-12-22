@@ -1230,6 +1230,55 @@ async def add_mate(comp_a: str, face_a: str, comp_b: str, face_b: str,
 
 
 @mcp.tool()
+async def list_configurations() -> dict:
+    """List the current part's or assembly's configurations: name, which is
+    active, description, parent of a derived one, and whether the document is
+    open read-only (checked in to a vault): then no configuration can change.
+    """
+    return await _call(_session.list_configurations)
+
+
+@mcp.tool()
+async def activate_configuration(name: str) -> dict:
+    """Make a configuration of the current document active and rebuild.
+
+    Read back; for an assembly the result lists the components suppressed in it.
+    """
+    return await _call(_session.activate_configuration, name)
+
+
+@mcp.tool()
+async def add_configuration(name: str, description: str = "", parent: str = "",
+                            activate: bool = True) -> dict:
+    """Add a configuration to the current document: a copy of the active one,
+    or derived from `parent`. activate=False keeps the current one active.
+    Refused on a document open read-only.
+    """
+    return await _call(_session.add_configuration, name, description, parent, activate)
+
+
+@mcp.tool()
+async def delete_configuration(name: str) -> dict:
+    """Delete a configuration of the current document.
+
+    Refused with the reason for the active configuration (activate another
+    first), the only one, or a document open read-only (checked in to a vault),
+    where SolidWorks itself would silently do nothing.
+    """
+    return await _call(_session.delete_configuration, name)
+
+
+@mcp.tool()
+async def set_component_suppression(name: str, suppressed: bool = True,
+                                    configuration: str = "") -> dict:
+    """Suppress a component of the current assembly (suppressed=True) or
+    resolve it again (False), in the active configuration or in `configuration`,
+    which is switched to for the change and switched back. Read back.
+    """
+    return await _call(_session.set_component_suppression, name, suppressed, configuration)
+
+
+@mcp.tool()
 async def check_interference() -> dict:
     """Report component pairs whose solids overlap, with the volume in mm^3.
 

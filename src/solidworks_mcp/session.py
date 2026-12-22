@@ -144,6 +144,9 @@ from .constants import (
     THREAD_PROFILE_EXTERNAL,
     THREAD_PROFILE_INTERNAL,
     VIEWS,
+    SUPPRESSION_ERRORS,
+    SW_COMPONENT_RESOLVED,
+    SW_CONFIG_OPTION_DONT_ACTIVATE,
 )
 from .errors import SolidWorksError
 from .mesh_tools import area, compare_sections, extents, load_mesh, section, simplify
@@ -7068,6 +7071,150 @@ class SolidWorksSession:
         if key in ("distance", "angle"):
             entry["dimension"] = self._mate_dimension(mate)
         return entry
+
+    # --- configurations -----------------------------------------------------------
+
+    def _configuration_names(self, model) -> list:
+        return list(model.GetConfigurationNames() or ())
+
+    def _active_configuration_name(self, model) -> str:
+        manager = binding.wrap(model.ConfigurationManager, self._mod.IConfigurationManager)
+        return binding.wrap(manager.ActiveConfiguration, self._mod.IConfiguration).Name
+
+    def _configuration_named(self, model, name: str) -> str:
+        """The configuration's exact name (any case given), or an error listing them."""
+        names = self._configuration_names(model)
+        found = [n for n in names if n == name] or [n for n in names if n.lower() == str(name).strip().lower()]
+        if len(found) != 1:
+            raise SolidWorksError(f"No configuration '{name}'. There are: {', '.join(names) or 'none'}.")
+        return found[0]
+
+    def _refuse_read_only(self, model, what: str) -> None:
+        if model.IsOpenedReadOnly():
+            raise SolidWorksError(
+                f"Cannot {what}: '{model.GetTitle()}' is open read-only (checked in to a vault such as PDM, "
+                "write-protected, or opened read-only). SolidWorks then ignores the change without a message. "
+                "Check the file out or open it writable first.")
+
+    def _suppressed_components(self, model) -> list:
+        """Names of the assembly's top-level components suppressed in the active configuration."""
+        if model.GetType() != SW_DOC_ASSEMBLY:
+            return []
+        asm = binding.wrap(model, self._mod.IAssemblyDoc)
+        return [c.Name2 for c in self._components(asm) if c.GetSuppression2() == SW_COMPONENT_SUPPRESSED]
+
+    @_reads_only
+    def list_configurations(self) -> dict:
+        """The current document's configurations in tree order: name, which one
+        is active, description, parent (for a derived configuration), and
+        whether the document is open read-only (then nothing can change)."""
+        model = self._require_model()
+        active = self._active_configuration_name(model)
+        configurations = []
+        for name in self._configuration_names(model):
+            config = binding.wrap(model.GetConfigurationByName(name), self._mod.IConfiguration)
+            entry = {"name": name, "active": name == active}
+            if config is not None:
+                entry["description"] = config.Description or ""
+                parent = binding.wrap(config.GetParent(), self._mod.IConfiguration)
+                if parent is not None:
+                    entry["parent"] = parent.Name
+            configurations.append(entry)
+        return {"ok": True, "active": active, "read_only": bool(model.IsOpenedReadOnly()),
+                "count": len(configurations), "configurations": configurations}
+
+    def activate_configuration(self, name: str) -> dict:
+        """Make a configuration of the current document the active one and rebuild.
+        Returns the active name read back, and for an assembly the components
+        suppressed in it."""
+        model = self._require_model()
+        exact = self._configuration_named(model, name)
+        # ShowConfiguration2 answers False for the configuration already active (verified)
+        if exact != self._active_configuration_name(model) and not model.ShowConfiguration2(exact):
+            raise SolidWorksError(f"SolidWorks did not activate configuration '{exact}'.")
+        model.EditRebuild3()
+        active = self._active_configuration_name(model)
+        if active != exact:
+            raise SolidWorksError(f"Configuration '{exact}' was asked for, but '{active}' is active.")
+        result = {"ok": True, "active": active}
+        if model.GetType() == SW_DOC_ASSEMBLY:
+            result["suppressed_components"] = self._suppressed_components(model)
+        return result
+
+    def add_configuration(self, name: str, description: str = "", parent: str = "",
+                          activate: bool = True) -> dict:
+        """Add a configuration to the current document: a copy of the active one,
+        or derived from `parent`. activate=False keeps the current one active.
+        Read back from the configuration list."""
+        model = self._require_model()
+        self._refuse_read_only(model, f"add configuration '{name}'")
+        name = (name or "").strip()
+        if not name:
+            raise SolidWorksError("Give the new configuration a name.")
+        if any(n.lower() == name.lower() for n in self._configuration_names(model)):
+            raise SolidWorksError(f"Configuration '{name}' exists already.")
+        parent_name = self._configuration_named(model, parent) if parent else ""
+        before = self._active_configuration_name(model)
+        manager = binding.wrap(model.ConfigurationManager, self._mod.IConfigurationManager)
+        options = 0 if activate else SW_CONFIG_OPTION_DONT_ACTIVATE
+        config = manager.AddConfiguration2(name, "", "", options, parent_name, description or "", True)
+        if config is None or name not in self._configuration_names(model):
+            raise SolidWorksError(f"SolidWorks did not add configuration '{name}'.")
+        active = self._active_configuration_name(model)
+        if not activate and active != before:
+            model.ShowConfiguration2(before)
+            active = self._active_configuration_name(model)
+        return {"ok": True, "added": name, "parent": parent_name or None, "active": active,
+                "configurations": self._configuration_names(model)}
+
+    def delete_configuration(self, name: str) -> dict:
+        """Delete a configuration of the current document. Refused, with the
+        reason, for the active one (activate another first), the last one, or a
+        document open read-only, where SolidWorks would silently do nothing."""
+        model = self._require_model()
+        exact = self._configuration_named(model, name)
+        self._refuse_read_only(model, f"delete configuration '{exact}'")
+        names = self._configuration_names(model)
+        if len(names) == 1:
+            raise SolidWorksError(f"'{exact}' is the document's only configuration; a document keeps at least one.")
+        if exact == self._active_configuration_name(model):
+            raise SolidWorksError(f"'{exact}' is the active configuration. activate_configuration another one first "
+                                  f"({', '.join(n for n in names if n != exact)}).")
+        if not model.DeleteConfiguration2(exact) or exact in self._configuration_names(model):
+            raise SolidWorksError(f"SolidWorks did not delete configuration '{exact}'.")
+        return {"ok": True, "deleted": exact, "configurations": self._configuration_names(model)}
+
+    def set_component_suppression(self, name: str, suppressed: bool = True, configuration: str = "") -> dict:
+        """Suppress a component of the current assembly, or resolve it again
+        (suppressed=False), in the active configuration or in `configuration`
+        (switched to for the change, then switched back). Read back."""
+        asm = self._require_assembly()
+        model = self._model
+        self._refuse_read_only(model, f"change the suppression of '{name}'")
+        original = self._active_configuration_name(model)
+        target = self._configuration_named(model, configuration) if configuration else original
+        switched = target != original
+        try:
+            if switched and not model.ShowConfiguration2(target):
+                raise SolidWorksError(f"SolidWorks did not activate configuration '{target}'.")
+            comp = self._component_by_name(asm, name)
+            state = SW_COMPONENT_SUPPRESSED if suppressed else SW_COMPONENT_RESOLVED
+            code = comp.SetSuppression2(state)
+            model.EditRebuild3()
+            comp = self._component_by_name(asm, comp.Name2)
+            now = comp.GetSuppression2()
+            if (now == SW_COMPONENT_SUPPRESSED) != bool(suppressed):
+                raise SolidWorksError(
+                    f"SolidWorks did not {'suppress' if suppressed else 'resolve'} '{comp.Name2}' in "
+                    f"'{target}' ({SUPPRESSION_ERRORS.get(code, f'code {code}')}).")
+            result = {"ok": True, "component": comp.Name2, "configuration": target,
+                      "suppressed": now == SW_COMPONENT_SUPPRESSED}
+        finally:
+            if switched:
+                model.ShowConfiguration2(original)
+                model.EditRebuild3()
+        result["active"] = self._active_configuration_name(model)
+        return result
 
     # --- interference ---------------------------------------------------------
 
