@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- A STEP, IGES or Parasolid part could not be imported on SOLIDWORKS 2019
+  with 3D Interconnect on, its default ("error 1, no reason given"). A
+  refused part import is tried once more with it off; the setting is put
+  back afterwards. Thanks to @JnLData for the cause and the patch (#29).
+
 ## [0.22.0] — 2026-12-06
 
 Tested on SOLIDWORKS 2027 SP0: the full test suite passes there.

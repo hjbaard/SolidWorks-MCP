@@ -6,9 +6,12 @@ body. Marked `solidworks` where SolidWorks is needed. Volumes in mm^3.
 
 import math
 
+from types import SimpleNamespace
+
 import pytest
 
-from solidworks_mcp.constants import SW_TOGGLE_3D_INTERCONNECT
+from solidworks_mcp import binding
+from solidworks_mcp.constants import SW_DOC_PART, SW_TOGGLE_3D_INTERCONNECT
 from solidworks_mcp.errors import SolidWorksError
 from solidworks_mcp.session import SolidWorksSession
 
@@ -133,3 +136,59 @@ def test_an_assembly_step_is_refused_and_leaves_nothing_open(assembly, blocks, t
     assert len(assembly._sw.GetDocuments() or ()) == documents_before, (
         "the refused import left its assembly or component documents open"
     )
+
+
+class _ImportingSolidWorks:
+    """SOLIDWORKS 2019: refuses a part import while 3D Interconnect is on."""
+
+    def __init__(self, interconnect, broken_file=False):
+        self.interconnect, self.broken_file, self.tries = interconnect, broken_file, []
+
+    def GetUserPreferenceToggle(self, toggle):
+        assert toggle == SW_TOGGLE_3D_INTERCONNECT
+        return self.interconnect
+
+    def SetUserPreferenceToggle(self, toggle, value):
+        assert toggle == SW_TOGGLE_3D_INTERCONNECT
+        self.interconnect = value
+
+    def load(self, _path):
+        self.tries.append(self.interconnect)
+        return (None, 1) if self.interconnect or self.broken_file else (_ImportedPart(), 0)
+
+
+class _ImportedPart:
+    def GetType(self):
+        return SW_DOC_PART
+
+
+def _import_part(monkeypatch, sw):
+    session = SolidWorksSession()
+    session._mod = SimpleNamespace(IModelDoc2=None)
+    monkeypatch.setattr(binding, "wrap", lambda obj, _interface: obj)
+    monkeypatch.setattr(session, "_open_documents", lambda: [])
+    monkeypatch.setattr(session, "_load_file", lambda _sw, path: sw.load(path))
+    return session._import_document(sw, "block.step", SW_DOC_PART)
+
+
+def test_a_part_import_refused_with_3d_interconnect_is_tried_without(monkeypatch):
+    """SOLIDWORKS 2019 refused every part STEP ('error 1, no reason given')
+    while 3D Interconnect, on by default, was on."""
+    sw = _ImportingSolidWorks(interconnect=True)
+    assert _import_part(monkeypatch, sw) is not None
+    assert sw.tries == [True, False]
+    assert sw.interconnect is True, "the import left the user's 3D Interconnect setting off"
+
+
+def test_a_broken_file_fails_after_one_retry_and_keeps_the_setting(monkeypatch):
+    sw = _ImportingSolidWorks(interconnect=True, broken_file=True)
+    with pytest.raises(SolidWorksError, match="could not import"):
+        _import_part(monkeypatch, sw)
+    assert sw.tries == [True, False] and sw.interconnect is True
+
+
+def test_a_part_import_is_not_retried_when_3d_interconnect_was_off(monkeypatch):
+    sw = _ImportingSolidWorks(interconnect=False, broken_file=True)
+    with pytest.raises(SolidWorksError, match="could not import"):
+        _import_part(monkeypatch, sw)
+    assert sw.tries == [False]

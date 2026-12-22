@@ -539,6 +539,11 @@ class SolidWorksSession:
         before = {d.GetTitle() for d in self._open_documents()}
         try:
             doc, errors = self._load_file(sw, abs_path)
+            if doc is None and interconnect and doc_type == SW_DOC_PART:
+                # SOLIDWORKS 2019 refuses a part import with 3D Interconnect on (error 1)
+                self._close_new_documents(before)
+                sw.SetUserPreferenceToggle(SW_TOGGLE_3D_INTERCONNECT, False)
+                doc, errors = self._load_file(sw, abs_path)
         finally:
             sw.SetUserPreferenceToggle(SW_TOGGLE_3D_INTERCONNECT, interconnect)
         model = binding.wrap(doc, self._mod.IModelDoc2)
