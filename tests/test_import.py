@@ -43,20 +43,21 @@ def test_a_large_import_is_refused_unless_asked_for(tmp_path, tool):
 
 
 @pytest.mark.solidworks
-@pytest.mark.parametrize("extension", ["step", "x_t"])
+@pytest.mark.parametrize("extension", ["step", "x_t", "igs"])
 def test_an_imported_part_can_be_built_on(part, tmp_path, extension):
     part.add_box(40, 20, 10)
     part.add_hole(6, 10, 10)
     exported = part.export(str(tmp_path / f"block.{extension}"))["path"]
     part.close_part()
+    tolerance = 0.1 if extension == "igs" else 0.01  # IGES brought in 0.02 to 0.03 mm3 too much, 3D Interconnect on or off
 
     imported = part.open_part(exported)
 
     assert imported["imported"] and imported["solid_bodies"] == 1, imported
-    assert abs(vol(imported) - BLOCK_WITH_HOLE) < 0.01, "the import must report the body it brought in"
+    assert abs(vol(imported) - BLOCK_WITH_HOLE) < tolerance, "the import must report the body it brought in"
     assert len(part.list_features()["features"]) == 1, "an import is one feature without history"
     side_hole = part.add_hole_on_face(4, "+x", 40, 10, 5, depth_mm=5)
-    assert abs(vol(side_hole) - (BLOCK_WITH_HOLE - SIDE_HOLE)) < 0.01, "a tool did not work on the imported body"
+    assert abs(vol(side_hole) - (BLOCK_WITH_HOLE - SIDE_HOLE)) < tolerance, "a tool did not work on the imported body"
     assert side_hole["fully_defined"]
 
 
@@ -162,33 +163,56 @@ class _ImportedPart:
         return SW_DOC_PART
 
 
-def _import_part(monkeypatch, sw):
+@pytest.fixture
+def block_step(tmp_path):
+    path = tmp_path / "block.step"
+    path.write_text("ISO-10303-21;\n#1=PRODUCT('block','block','',(#2));\n")
+    return path
+
+
+def _import_part(monkeypatch, sw, path):
     session = SolidWorksSession()
     session._mod = SimpleNamespace(IModelDoc2=None)
     monkeypatch.setattr(binding, "wrap", lambda obj, _interface: obj)
     monkeypatch.setattr(session, "_open_documents", lambda: [])
     monkeypatch.setattr(session, "_load_file", lambda _sw, path: sw.load(path))
-    return session._import_document(sw, "block.step", SW_DOC_PART)
+    return session._import_document(sw, str(path), SW_DOC_PART)
 
 
-def test_a_part_import_refused_with_3d_interconnect_is_tried_without(monkeypatch):
+def test_a_part_import_refused_with_3d_interconnect_is_tried_without(monkeypatch, block_step):
     """SOLIDWORKS 2019 refused every part STEP ('error 1, no reason given')
     while 3D Interconnect, on by default, was on."""
     sw = _ImportingSolidWorks(interconnect=True)
-    assert _import_part(monkeypatch, sw) is not None
+    assert _import_part(monkeypatch, sw, block_step) is not None
     assert sw.tries == [True, False]
     assert sw.interconnect is True, "the import left the user's 3D Interconnect setting off"
 
 
-def test_a_broken_file_fails_after_one_retry_and_keeps_the_setting(monkeypatch):
+def test_a_broken_file_fails_after_one_retry_and_keeps_the_setting(monkeypatch, block_step):
     sw = _ImportingSolidWorks(interconnect=True, broken_file=True)
     with pytest.raises(SolidWorksError, match="could not import"):
-        _import_part(monkeypatch, sw)
+        _import_part(monkeypatch, sw, block_step)
     assert sw.tries == [True, False] and sw.interconnect is True
 
 
-def test_a_part_import_is_not_retried_when_3d_interconnect_was_off(monkeypatch):
+def test_a_part_import_is_not_retried_when_3d_interconnect_was_off(monkeypatch, block_step):
     sw = _ImportingSolidWorks(interconnect=False, broken_file=True)
     with pytest.raises(SolidWorksError, match="could not import"):
-        _import_part(monkeypatch, sw)
+        _import_part(monkeypatch, sw, block_step)
     assert sw.tries == [False]
+
+
+@pytest.mark.parametrize("name, text", [
+    ("pair.step", "#9=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','a','a',#5,#6,$);"),
+    ("pair.STP", "#9=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','a','a',#5,#6,$);"),
+    ("block.igs", "an IGES file does not say simply whether it holds an assembly"),
+])
+def test_a_file_that_may_hold_an_assembly_is_loaded_without_3d_interconnect(monkeypatch, tmp_path, name, text):
+    """With it on, SOLIDWORKS 2027 opened a modal 'New SOLIDWORKS Document'
+    dialog inside LoadFile4 and the call hung until someone clicked."""
+    path = tmp_path / name
+    path.write_text(text)
+    sw = _ImportingSolidWorks(interconnect=True)
+    _import_part(monkeypatch, sw, path)
+    assert sw.tries == [False], "loaded with 3D Interconnect on: the dialog would block the call"
+    assert sw.interconnect is True, "the import left the user's 3D Interconnect setting off"

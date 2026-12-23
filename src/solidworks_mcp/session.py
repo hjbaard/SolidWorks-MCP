@@ -16,6 +16,7 @@ import html
 import itertools
 import json
 import math
+import mmap
 import os
 import re
 import shutil
@@ -540,15 +541,18 @@ class SolidWorksSession:
 
         An assembly is imported with 3D Interconnect switched off for the call:
         with it on, the parts arrive wrapped in one sub-assembly, out of reach
-        of list_components and add_mate. The user's setting is restored after.
+        of list_components and add_mate. So is a file that may hold one, asked
+        for as a part: with it on, SOLIDWORKS 2027 opened a modal "New SOLIDWORKS
+        Document" dialog. The user's setting is restored after.
         """
         interconnect = sw.GetUserPreferenceToggle(SW_TOGGLE_3D_INTERCONNECT)
-        if doc_type == SW_DOC_ASSEMBLY:
+        without = doc_type == SW_DOC_ASSEMBLY or self._may_hold_assembly(abs_path)
+        if without:
             sw.SetUserPreferenceToggle(SW_TOGGLE_3D_INTERCONNECT, False)
         before = {d.GetTitle() for d in self._open_documents()}
         try:
             doc, errors = self._load_file(sw, abs_path)
-            if doc is None and interconnect and doc_type == SW_DOC_PART:
+            if doc is None and interconnect and not without:
                 # SOLIDWORKS 2019 refuses a part import with 3D Interconnect on (error 1)
                 self._close_new_documents(before)
                 sw.SetUserPreferenceToggle(SW_TOGGLE_3D_INTERCONNECT, False)
@@ -567,6 +571,18 @@ class SolidWorksSession:
                                    f"{name} holds a single part, not an assembly: open it with open_part.")
                                   + self._close_new_documents(before))
         return model
+
+    @staticmethod
+    def _may_hold_assembly(abs_path: str) -> bool:
+        """Whether a STEP file places parts in an assembly. IGES has no such
+        simple mark, so it always may; Parasolid does not use 3D Interconnect."""
+        extension = os.path.splitext(abs_path)[1].lower()
+        if extension in (".igs", ".iges"):
+            return True
+        if extension not in (".step", ".stp") or not os.path.getsize(abs_path):
+            return False
+        with open(abs_path, "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as content:
+            return content.find(b"NEXT_ASSEMBLY_USAGE_OCCURRENCE") >= 0
 
     def _close_new_documents(self, before: set) -> str:
         """Close every document not open before, assemblies first (a part an

@@ -12,11 +12,19 @@ All notable changes to this project are documented here. This project follows
   the feature cannot take is refused and the part left as it was;
   `broken_features` names the other features that fail since the change.
 
+## [0.22.2] — 2026-12-23
+
 ### Changed
 - `close_part` without a current document refuses and closes nothing. It used
   to close SOLIDWORKS' active document when that had no unsaved changes, which
   could be a person's or another session's. To close a document the server did
   not open, make it current with `activate_document` first.
+
+### Fixed
+- `open_part` on a STEP or IGES file that holds an assembly could hang on a
+  "New SOLIDWORKS Document" dialog (seen on SOLIDWORKS 2027). Such a file is
+  now loaded with 3D Interconnect off, and refused as before with the tool
+  that does open it. Thanks to @Stef33fr for the report that led here (#40).
 
 ## [0.22.1] — 2026-12-22
 
