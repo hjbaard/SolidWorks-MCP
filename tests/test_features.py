@@ -116,6 +116,7 @@ def test_a_blind_hole_is_made_through_and_back(part):
     assert through["broken_features"] == [] and through["dimensions"] == {}
     blind = part.set_extrusion_end(hole["feature"], depth_mm=3)
     assert vol(blind) == pytest.approx(8000 - 3 * HOLE_AREA)
+    assert "second_end" not in blind
     deeper = part.set_dimension(blind["dimensions"]["depth"], 4)
     assert vol(deeper) == pytest.approx(8000 - 4 * HOLE_AREA), "the depth it named is not the hole's"
 
@@ -153,10 +154,12 @@ def test_an_end_the_feature_cannot_take_leaves_it_as_it_was(part):
     assert vol(part.set_dimension(box["depth_dimension"], 12)) == pytest.approx(9600)
 
 
-def test_a_refused_end_puts_back_the_face_it_ended_on(part):
+def test_a_refused_end_leaves_the_face_it_ended_on(part, monkeypatch):
     """A 5 x 5 post beside the block, from z = 30 down to the level of its top
-    face at z = 10, has no next face below it. Refused, it still ends on that
-    face: it follows when the block grows to 20."""
+    face at z = 10, has no next face below it: SolidWorks refuses that itself.
+    An end it takes but the feature then fails on is written back; the failure
+    is played here, the change and the writing back are real. Both times the
+    post still ends on that face: it follows when the block grows to 20."""
     box = part.add_box(40, 20, 10)
     plane = part.add_plane("front", offset_mm=30)["plane"]
     sketch = part.add_sketch(plane, [50, 5], [{"line": [55, 5]}, {"line": [55, 10]}, {"line": [50, 10]},
@@ -166,8 +169,16 @@ def test_a_refused_end_puts_back_the_face_it_ended_on(part):
     with pytest.raises(SolidWorksError, match="The part is as it was"):
         part.set_extrusion_end(post["feature"], up_to="next")
     assert vol(part.set_dimension(box["depth_dimension"], 20)) == pytest.approx(16000 + 25 * 10)
+
+    with monkeypatch.context() as played:
+        played.setattr(part, "_failing_features", lambda: [{"name": post["feature"], "cause": "played failure"}])
+        with pytest.raises(SolidWorksError, match="played failure. The part is as it was"):
+            part.set_extrusion_end(post["feature"], depth_mm=5)
+    assert vol(part.get_mass_properties()) == pytest.approx(16000 + 25 * 10)
+    assert vol(part.set_dimension(box["depth_dimension"], 10)) == pytest.approx(8000 + 25 * 20)
+
     blind = part.set_extrusion_end(post["feature"], depth_mm=5)
-    assert blind["old_end"] == {"end": "face"} and vol(blind) == pytest.approx(16000 + 25 * 5)
+    assert blind["old_end"] == {"end": "face"} and vol(blind) == pytest.approx(8000 + 25 * 5)
 
 
 def test_a_depth_an_equation_drives_is_refused(part):
@@ -196,7 +207,20 @@ def test_the_second_direction_of_an_extrusion_stays(part):
     data.SetEndCondition(False, 0)
     data.SetDepth(False, 0.005)
     assert feature.ModifyDefinition(data, part._model, None)
-    assert vol(part.set_extrusion_end(box["feature"], depth_mm=20)) == pytest.approx(800 * (20 + 5))
+    longer = part.set_extrusion_end(box["feature"], depth_mm=20)
+    assert vol(longer) == pytest.approx(800 * (20 + 5))
+    assert longer["second_end"] == {"end": "blind", "depth_mm": 5}
+
+
+def test_a_cut_through_all_both_ways_shows_its_second_end(part):
+    """Made 5 mm deep it kept its volume and only said 'new_end' 5 mm: the
+    second direction still runs through all."""
+    part.add_box(40, 20, 10)
+    cut = part.cut_profile_through_plane([[5, 5], [10, 5], [10, 10], [5, 10]], "front")
+    shorter = part.set_extrusion_end(cut["feature"], depth_mm=5)
+    assert shorter["new_end"] == {"end": "blind", "depth_mm": 5}
+    assert shorter["second_end"] == {"end": "all"}
+    assert vol(shorter) == pytest.approx(8000 - 25 * 10)
 
 
 def test_through_all_is_refused_for_a_boss(part):

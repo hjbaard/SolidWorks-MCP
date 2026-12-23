@@ -4468,8 +4468,11 @@ class SolidWorksSession:
         up_to='next': up to the next face. Its sketch, direction and draft
         stay, and so does the second direction of one that runs both ways. An
         end SolidWorks does not take, or that the feature itself fails on, is
-        refused, the part left as it was. `broken_features` names the other features that fail since the
-        change, as in set_dimension; fix or undo before going on.
+        refused, the part left as it was. With a second direction the result has
+        `second_end`: a cut through all both ways, made 5 mm deep, still runs
+        through all the other way. `broken_features` names the other features
+        that fail since the change, as in set_dimension; fix or undo before
+        going on.
         """
         if (depth_mm is None) == (up_to is None):
             raise SolidWorksError("Give depth_mm or up_to ('all' or 'next'), and not both.")
@@ -4514,11 +4517,13 @@ class SolidWorksSession:
                                       f"failed: it reads {back}. Check the part.")
             raise SolidWorksError(f"'{name}' cannot end {wanted}: {reason}. The part is as it was.")
         depth = self._extrusion_depth_name(feature) if up_to is None else None
+        changed = self._extrusion_data(feature)
         return {
             "ok": True,
             "feature": name,
             "old_end": old,
             "new_end": now,
+            **({"second_end": self._extrusion_end(changed, first=False)} if changed.BothDirections else {}),
             "dimensions": {"depth": depth} if depth else {},
             "rebuild_ok": rebuilt_ok,
             "broken_features": [f for f in failing if f["name"] not in failing_before],
@@ -4536,12 +4541,12 @@ class SolidWorksSession:
                                   "extruded cut.") from None
         return binding.wrap(definition, cls)
 
-    def _extrusion_end(self, data) -> dict:
-        """Where an extrusion ends in its first direction; depth_mm where the end has a depth."""
-        code = int(data.GetEndCondition(True))
+    def _extrusion_end(self, data, first: bool = True) -> dict:
+        """Where an extrusion ends in its first or second direction; depth_mm where the end has a depth."""
+        code = int(data.GetEndCondition(first))
         end = {"end": self._EXTRUSION_ENDS.get(code, f"condition {code}")}
         if code in (SW_END_COND_BLIND, SW_END_COND_MID_PLANE):
-            end["depth_mm"] = round(m_to_mm(data.GetDepth(True)), 6)
+            end["depth_mm"] = round(m_to_mm(data.GetDepth(first)), 6)
         return end
 
     def _extrusion_depth_name(self, feature) -> str | None:

@@ -757,9 +757,10 @@ async def set_extrusion_end(name: str, depth_mm: float | None = None, up_to: str
     depth_mm: blind, that deep; or up_to='all': through all, for a cut; or
     up_to='next': up to the next face. A blind depth changes with set_dimension
     too. Sketch, direction and draft stay, and so does the second direction of
-    one that runs both ways. An end the feature cannot take is refused and the
-    part left as it was; broken_features names other features that fail since
-    the change: fix or undo them first.
+    one that runs both ways: `second_end` in the result shows where that ends,
+    so a cut through all both ways still cuts through the other way. An end the
+    feature cannot take is refused and the part left as it was; broken_features
+    names other features that fail since the change: fix or undo them first.
     """
     return await _call(_session.set_extrusion_end, name, depth_mm, up_to)
 

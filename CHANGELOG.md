@@ -10,6 +10,7 @@ All notable changes to this project are documented here. This project follows
   ends: a depth, through all (a cut) or up to the next face. `set_dimension`
   could change a depth, but not turn a blind hole into a through hole. An end
   the feature cannot take is refused and the part left as it was;
+  `second_end` shows the second direction, which stays, where there is one;
   `broken_features` names the other features that fail since the change.
 
 ## [0.22.2] — 2026-12-23
