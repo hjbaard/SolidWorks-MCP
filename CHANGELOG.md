@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.22.2] — 2026-12-23
 
 ### Changed
 - `close_part` without a current document refuses and closes nothing. It used
