@@ -4458,6 +4458,101 @@ class SolidWorksSession:
             "mass_properties": self.get_mass_properties()["mass_properties"],
         }
 
+    _EXTRUSION_ENDS = {SW_END_COND_BLIND: "blind", SW_END_COND_THROUGH_ALL: "all", SW_END_COND_UP_TO_NEXT: "next",
+                       SW_END_COND_UP_TO_SURFACE: "face", SW_END_COND_MID_PLANE: "mid plane"}
+
+    def set_extrusion_end(self, name: str, depth_mm: float | None = None, up_to: str | None = None) -> dict:
+        """Change where an existing extrusion or extruded cut ends; rebuild, remeasure.
+
+        depth_mm: blind, that deep; up_to='all': through all, for a cut;
+        up_to='next': up to the next face. Its sketch, direction and draft
+        stay, and so does the second direction of one that runs both ways. An
+        end SolidWorks does not take, or that the feature itself fails on, is
+        refused, the part left as it was. With a second direction the result has
+        `second_end`: a cut through all both ways, made 5 mm deep, still runs
+        through all the other way. `broken_features` names the other features
+        that fail since the change, as in set_dimension; fix or undo before
+        going on.
+        """
+        if (depth_mm is None) == (up_to is None):
+            raise SolidWorksError("Give depth_mm or up_to ('all' or 'next'), and not both.")
+        if up_to not in (None, "all", "next"):
+            raise SolidWorksError(f"Unknown up_to '{up_to}'. Use 'all': through all, or 'next': up to the next face.")
+        if depth_mm is not None and depth_mm <= 0:
+            raise SolidWorksError(f"depth must be > 0 (got {depth_mm}).")
+        self._require_part()
+        feature = self._history_feature(name)
+        # the definition as it is now, references and all: written back when the change is refused
+        original, data = self._extrusion_data(feature), self._extrusion_data(feature)
+        old = self._extrusion_end(original)
+        if self._is_suppressed(feature):
+            raise SolidWorksError(f"'{name}' is suppressed, so its new end cannot be checked: bring it back first "
+                                  "with suppress_feature(suppress=False).")
+        if up_to == "all" and (original.IsBossFeature() or original.IsBaseExtrude()):
+            # a 10 mm block became a 1 m bar, without an error
+            raise SolidWorksError(f"'{name}' adds material, and through all is for a cut: with nothing ahead of it "
+                                  "SolidWorks makes it a metre long. Use depth_mm, or up_to='next'.")
+        failing_before = {f["name"] for f in self._failing_features()}
+        end = {None: SW_END_COND_BLIND, "all": SW_END_COND_THROUGH_ALL, "next": SW_END_COND_UP_TO_NEXT}[up_to]
+        data.SetEndCondition(True, end)
+        if depth_mm is not None:
+            data.SetDepth(True, mm_to_m(depth_mm))
+        taken = bool(feature.ModifyDefinition(data, self._model, None))
+        rebuilt_ok = bool(self._model.ForceRebuild3(False))
+        failing = self._failing_features()
+        now = self._extrusion_end(self._extrusion_data(feature))
+        reason = next((f["cause"] for f in failing if f["name"] == name), None)
+        if reason is None and depth_mm is not None and taken and abs(now.get("depth_mm", 0.0) - depth_mm) >= 1e-6:
+            depth = self._extrusion_depth_name(feature)
+            reason = self._why_not_taken(depth, self._dimension(depth)) if depth else "it kept its depth"
+        if reason is None and (not taken or now["end"] != self._EXTRUSION_ENDS[end]):
+            reason = "SolidWorks did not take it" + (" (is there a face ahead of it?)" if up_to == "next" else "")
+        if reason is not None:
+            feature.ModifyDefinition(original, self._model, None)
+            self._model.ForceRebuild3(False)
+            back = self._extrusion_end(self._extrusion_data(feature))
+            wanted = {None: f"{depth_mm} mm deep", "all": "through all", "next": "at the next face"}[up_to]
+            if back != old:
+                raise SolidWorksError(f"'{name}' cannot end {wanted}: {reason}. Putting its old end {old} back "
+                                      f"failed: it reads {back}. Check the part.")
+            raise SolidWorksError(f"'{name}' cannot end {wanted}: {reason}. The part is as it was.")
+        depth = self._extrusion_depth_name(feature) if up_to is None else None
+        changed = self._extrusion_data(feature)
+        return {
+            "ok": True,
+            "feature": name,
+            "old_end": old,
+            "new_end": now,
+            **({"second_end": self._extrusion_end(changed, first=False)} if changed.BothDirections else {}),
+            "dimensions": {"depth": depth} if depth else {},
+            "rebuild_ok": rebuilt_ok,
+            "broken_features": [f for f in failing if f["name"] not in failing_before],
+            "mass_properties": self.get_mass_properties()["mass_properties"],
+        }
+
+    def _extrusion_data(self, feature):
+        """The definition of an extrusion or extruded cut; any other feature is refused."""
+        definition = feature.GetDefinition()
+        cls = self._mod.IExtrudeFeatureData2
+        try:
+            getattr(definition, "_oleobj_", definition).QueryInterface(cls.CLSID, pythoncom.IID_IDispatch)
+        except (AttributeError, pythoncom.com_error):
+            raise SolidWorksError(f"'{feature.Name}' ({feature.GetTypeName2()}) is not an extrusion or an "
+                                  "extruded cut.") from None
+        return binding.wrap(definition, cls)
+
+    def _extrusion_end(self, data, first: bool = True) -> dict:
+        """Where an extrusion ends in its first or second direction; depth_mm where the end has a depth."""
+        code = int(data.GetEndCondition(first))
+        end = {"end": self._EXTRUSION_ENDS.get(code, f"condition {code}")}
+        if code in (SW_END_COND_BLIND, SW_END_COND_MID_PLANE):
+            end["depth_mm"] = round(m_to_mm(data.GetDepth(first)), 6)
+        return end
+
+    def _extrusion_depth_name(self, feature) -> str | None:
+        """The extrusion's depth as set_dimension takes it, or None without one."""
+        return next((d["name"] for d in self._dimension_entries(feature) if d["name"].startswith("D1@")), None)
+
     def _write_dimension(self, dim, system_value: float) -> bool:
         """Write a dimension's SystemValue and rebuild; returns rebuild_ok.
 
