@@ -1,5 +1,10 @@
 # SolidWorks MCP
 
+> **I'm stopping development of SolidWorks-MCP.** My SOLIDWORKS subscription is
+> ending, and without it I can't test changes. The published versions and the
+> code stay available, and one last release is planned. Would you like to take
+> over? See [issue 42](https://github.com/hjbaard/SolidWorks-MCP/issues/42).
+
 [![PyPI](https://img.shields.io/pypi/v/solidworks-mcp)](https://pypi.org/project/solidworks-mcp/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/hjbaard/SolidWorks-MCP/blob/main/LICENSE)
 
