@@ -751,6 +751,21 @@ async def set_dimension(dimension_name: str, value_mm: float) -> dict:
 
 
 @mcp.tool()
+async def set_extrusion_end(name: str, depth_mm: float | None = None, up_to: str | None = None) -> dict:
+    """Change where an existing extrusion or extruded cut ends, by feature name; rebuild, remeasure.
+
+    depth_mm: blind, that deep; or up_to='all': through all, for a cut; or
+    up_to='next': up to the next face. A blind depth changes with set_dimension
+    too. Sketch, direction and draft stay, and so does the second direction of
+    one that runs both ways: `second_end` in the result shows where that ends,
+    so a cut through all both ways still cuts through the other way. An end the
+    feature cannot take is refused and the part left as it was; broken_features
+    names other features that fail since the change: fix or undo them first.
+    """
+    return await _call(_session.set_extrusion_end, name, depth_mm, up_to)
+
+
+@mcp.tool()
 async def slice_mesh(path: str, axis: str, heights_mm: list, frame: str = "object") -> dict:
     """Cross-sections of an STL/3MF mesh at the given heights along axis 'x'/'y'/'z'.
 

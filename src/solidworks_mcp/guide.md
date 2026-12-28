@@ -311,8 +311,9 @@ stray drag in SolidWorks can change the part.
   follows it, where no single depth fits; `up_to="@x,y,z"` ends on the face
   through that point instead, also where "next" fails because a side of the
   profile lies on a face. Change the person's dimensions with
-  `set_dimension` (names from `read_sketch` or `list_dimensions`). Their
-  planes work by name in `add_mirror` and `cut_profile_through_plane`.
+  `set_dimension` (names from `read_sketch` or `list_dimensions`), and where
+  an extrusion or cut ends (blind, through all, next face) with
+  `set_extrusion_end`. Their planes work by name in `add_mirror` and `cut_profile_through_plane`.
 
 ## 5. 3D printing
 
