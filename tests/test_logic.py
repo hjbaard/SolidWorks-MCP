@@ -284,7 +284,30 @@ def test_thread_size_parses_diameter_and_pitch():
     assert SolidWorksSession._parse_thread_size("M10x1.0") == (10.0, 1.0)
 
 
-@pytest.mark.parametrize("size", ["M10", "10x1.5", "M10x", "M10 x 1.5", ""])
+@pytest.mark.parametrize("size, name, inches, per_inch", [
+    ("3/8-16", "0.3750-16", 0.375, 16),
+    ("0.375-16", "0.3750-16", 0.375, 16),
+    ("0.3750-16", "0.3750-16", 0.375, 16),
+    (".25-20", "0.2500-20", 0.25, 20),
+    ("1-8", "1.0000-8", 1.0, 8),
+    ("1 1/4-7", "1.2500-7", 1.25, 7),
+    ("1-1/4-7", "1.2500-7", 1.25, 7),
+    ("2-4.5", "2.0000-4.5", 2.0, 4.5),
+    ("#10-24", "#10-24", 0.190, 24),
+    ("#0-80", "#0-80", 0.060, 80),
+])
+def test_an_inch_size_gets_the_librarys_name(size, name, inches, per_inch):
+    parsed = SolidWorksSession._parse_inch_size(size)
+    assert parsed[0] == name
+    assert parsed[1:] == pytest.approx((inches * 25.4, 25.4 / per_inch))
+    assert SolidWorksSession._parse_thread_size(size) == parsed[1:]
+
+
+def test_a_metric_size_is_no_inch_size():
+    assert SolidWorksSession._parse_inch_size("M10x1.5") is None
+
+
+@pytest.mark.parametrize("size", ["M10", "10x1.5", "M10x", "M10 x 1.5", "", "3/8", "3/0-16", "3/8-0", "#10", "3/8-16 UNC"])
 def test_thread_size_malformed_raises(size):
     with pytest.raises(SolidWorksError):
         SolidWorksSession._parse_thread_size(size)

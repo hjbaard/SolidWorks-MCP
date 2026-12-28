@@ -227,9 +227,11 @@ stray drag in SolidWorks can change the part.
   Front plane at `z_mm`; give `toward_mm` as a point on the side to fill (for an
   L-bracket: its inner corner).
 - **Threads** (real, printable): `add_thread` with an ISO size as SolidWorks
-  names it (`M10x1.5`, `M3x0.5`, `M10x1.0`). External: the rod must have the
-  nominal diameter. Internal: drill the ISO basic minor diameter first,
-  D - 1.0825 P (M10x1.5 -> 8.376 mm); the error tells you the value.
+  names it (`M10x1.5`, `M3x0.5`, `M10x1.0`) or an inch size as diameter-threads
+  per inch (`3/8-16`, `1 1/4-7`, `#10-24`). External: the rod must have the
+  nominal diameter (3/8 -> 9.525 mm). Internal: drill the basic minor diameter
+  first, D - 1.0825 P (M10x1.5 -> 8.376 mm, 3/8-16 -> 7.806 mm); the error
+  tells you the value.
 - **Patterns**: `add_linear_pattern`, `add_circular_pattern` (the axis is the
   cylindrical face nearest the centre you give).
 - **Mirror**: `add_mirror(plane, offset_mm, features)` mirrors features about
