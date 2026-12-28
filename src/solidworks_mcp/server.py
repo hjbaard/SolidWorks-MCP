@@ -1095,9 +1095,11 @@ async def make_drawing(path: str) -> dict:
     """Make a 2D drawing of the current part: a PDF, or an editable .slddrw.
 
     Front, top and right views in European (first angle) projection plus an
-    isometric view, on an A4 sheet at the scale SolidWorks picks, with the
-    model's own dimensions, each shown once: a dimensioned sketch to print or
-    send. Save the part first (save_part): the drawing refers to its file.
+    isometric view, at the scale SolidWorks picks for A4, with the model's own
+    dimensions, each shown once, and a callout per Hole Wizard hole: a
+    dimensioned sketch to print or send. `sheet` is A4, or larger when the
+    dimensions need the room. Save the part first (save_part): the drawing
+    refers to its file.
     """
     return await _call(_session.make_drawing, path)
 

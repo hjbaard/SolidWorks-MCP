@@ -259,8 +259,9 @@ stray drag in SolidWorks can change the part.
   `open_assembly` instead: its parts come in as components at their places,
   ready for `list_components` and `add_mate`.
 - **Drawings**: `make_drawing("part.pdf")` puts front, top and right views
-  (first angle) and an isometric view on A4 with the model's own dimensions,
-  each shown once, so a fully dimensioned part gives a complete sketch to
+  (first angle) and an isometric view on A4, or a larger `sheet` when the
+  dimensions need the room, with the model's own dimensions, each shown once,
+  and a callout per Hole Wizard hole, so a fully dimensioned part gives a complete sketch to
   print or send; `.slddrw` keeps it editable. Save the part first.
 - **Open documents**: `list_documents` lists what SolidWorks has open;
   `activate_document(title)` makes one current again, also a new part that was

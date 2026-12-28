@@ -13,6 +13,16 @@ All notable changes to this project are documented here. This project follows
   `second_end` shows the second direction, which stays, where there is one;
   `broken_features` names the other features that fail since the change.
 
+### Fixed
+- `make_drawing` left out where a Hole Wizard hole is and how large, without
+  saying so. It now shows its position and a callout with its sizes.
+- `make_drawing` placed dimensions beside the paper on parts with many of
+  them. The views are now laid out with their dimensions, on a larger sheet
+  than A4 when they need it; `sheet` in the result names it.
+- `screenshot` took over a person's setting to save pictures as a print
+  ("Print capture"), which could give a picture of 23811 x 16837 pixels that
+  took half a minute. It now always saves the window.
+
 ## [0.22.2] — 2026-12-23
 
 ### Changed

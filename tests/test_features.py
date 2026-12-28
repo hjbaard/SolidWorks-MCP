@@ -1051,6 +1051,26 @@ def test_a_screenshot_shows_the_part(part, tmp_path):
         assert shot["bytes"] > 10_000, f"the '{view}' screenshot is blank ({shot['bytes']} bytes)"
 
 
+def test_a_screenshot_is_the_window_not_a_printed_page(part, tmp_path):
+    """SolidWorks can save pictures as a print: a person's setting for that gave
+    a 23811 x 16837 picture that took half a minute. Here a print at 1 dpi, 11 x 8."""
+    capture, dpi = 6, 9  # swTiffScreenOrPrintCapture, swTiffPrintDPI
+    before = {key: part._sw.GetUserPreferenceIntegerValue(key) for key in (capture, dpi)}
+    part.add_box(40, 20, 10)
+    try:
+        part._sw.SetUserPreferenceIntegerValue(capture, 1)
+        part._sw.SetUserPreferenceIntegerValue(dpi, 1)
+        shot = part.screenshot(str(tmp_path / "shot.png"))
+        kept = part._sw.GetUserPreferenceIntegerValue(capture)
+    finally:
+        for key, value in before.items():
+            part._sw.SetUserPreferenceIntegerValue(key, value)
+    with open(shot["path"], "rb") as picture:
+        width = int.from_bytes(picture.read(20)[16:20], "big")
+    assert width > 200, f"the picture is a printed page, {width} pixels wide"
+    assert kept == 1, "the person's own setting did not come back"
+
+
 def test_screenshot_looks_from_any_direction(part, tmp_path):
     # iso looks only from +x+y+z: what sits underneath, behind, needs another corner
     part.add_box(40, 20, 10)

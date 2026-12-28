@@ -797,6 +797,28 @@ def test_the_isometric_view_is_found_by_how_it_looks_not_by_name():
     assert SolidWorksSession._standard_view_like(list(turned), turned.get, _ISO) == "*Isométrique"
 
 
+def _reach(left, low, right, high):
+    return (left / 1000, low / 1000, right / 1000, high / 1000)
+
+
+def test_a_drawing_layout_keeps_views_aligned_and_apart():
+    """Boxes are what a view and its dimensions take around the view's place."""
+    front, top = _reach(-80, -50, 60, 50), _reach(-30, -10, 45, 20)
+    right, iso = _reach(-10, -25, 10, 25), _reach(-20, -30, 20, 30)
+    boxes = [front, top, right, iso]
+    places = SolidWorksSession._drawing_layout(boxes, 0.297, 0.210)
+    assert places[0][0] == places[1][0] and places[0][1] == places[2][1], "the projected views must stay in line"
+    taken = [(x + b[0], y + b[1], x + b[2], y + b[3]) for (x, y), b in zip(places, boxes)]
+    assert all(b[0] > 0 and b[1] > 0 and b[2] < 0.297 and b[3] < 0.210 for b in taken), taken
+    assert taken[0][2] < taken[2][0] and taken[2][2] < taken[3][0] and taken[1][3] < taken[0][1], taken
+
+
+@pytest.mark.parametrize("front", [_reach(-120, -50, 120, 50), _reach(-50, -100, 50, 90)], ids=["wide", "high"])
+def test_a_drawing_layout_too_large_for_the_sheet_has_no_places(front):
+    small = _reach(-20, -20, 20, 20)
+    assert SolidWorksSession._drawing_layout([front, small, small, small], 0.297, 0.210) is None
+
+
 def test_no_standard_view_like_it_is_refused():
     with pytest.raises(SolidWorksError, match="isometric"):
         SolidWorksSession._standard_view_like(["*Front", "Mine"], {"*Front": (1, 0, 0, 0, 1, 0, 0, 0, 1),

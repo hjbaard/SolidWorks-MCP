@@ -112,6 +112,8 @@ SW_VERT_LINEAR_DIMENSION = 12
 # STL/3MF tessellation, set as ISldWorks user preferences BEFORE SaveAs3 (the mesh
 # translator reads them at save time). These are GLOBAL/application prefs, so the
 # caller must save and restore them around the export.
+SW_IMAGE_CAPTURE = 6           # swTiffScreenOrPrintCapture: pictures saved as the window (0) or as a print (1)
+SW_IMAGE_CAPTURE_SCREEN = 0
 SW_STL_QUALITY = 78            # swUserPreferenceIntegerValue_e (swSTLQuality)
 SW_STL_QUALITY_COARSE = 1      # swSTLQuality_e
 SW_STL_QUALITY_FINE = 2
@@ -251,12 +253,17 @@ SW_SAVE_AS_OPTIONS_SILENT = 1
 SW_VIEW_ISOMETRIC = 7
 VIEWS = {"front": 1, "back": 2, "left": 3, "right": 4, "top": 5, "bottom": 6, "iso": SW_VIEW_ISOMETRIC}
 
-# Drawings (make_drawing): an A4 sheet (swDwgPaperSizes_e) with the model's
-# dimensions (IDrawingDoc.InsertModelAnnotations3: swImportModelItemsSource_e,
-# swInsertAnnotation_e dimensions + those marked for drawings).
+# Drawings (make_drawing): an A4 sheet (swDwgPaperSizes_e), or a larger one when
+# the views do not fit, with the model's dimensions
+# (IDrawingDoc.InsertModelAnnotations3: swImportModelItemsSource_e,
+# swInsertAnnotation_e dimensions + those marked for drawings + where Hole
+# Wizard holes are + their callouts).
 SW_DWG_PAPER_A4 = 6
+DRAWING_SHEETS = (("A4", SW_DWG_PAPER_A4, 0.297, 0.210), ("A3", 8, 0.420, 0.297), ("A2", 9, 0.594, 0.420),
+                  ("A1", 10, 0.841, 0.594), ("A0", 11, 1.189, 0.841))  # name, paper, width and height in m
 SW_IMPORT_ENTIRE_MODEL = 0
-SW_INSERT_DIMENSIONS = 8 | 32768
+SW_INSERT_DIMENSIONS = 8 | 32768 | 131072 | 1048576
+SW_ANNOTATION_DISPLAY_DIMENSION = 4  # swAnnotationType_e
 DRAWING_FORMATS = {"pdf", "slddrw"}
 
 # swRayPtsOpts_e (IModelDoc2.RayIntersections): hit normals, and entry/exit

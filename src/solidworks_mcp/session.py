@@ -34,6 +34,7 @@ from . import __version__, binding, free_sketch
 from .constants import (
     FEATURE_ERRORS,
     DRAWING_FORMATS,
+    DRAWING_SHEETS,
     EXPORT_FORMATS,
     IMPORT_FORMATS,
     LENGTH_UNITS,
@@ -45,6 +46,7 @@ from .constants import (
     SW_DIMENSION_PARAM_ANGULAR,
     SW_ADD_COMPONENT_CURRENT_CONFIG,
     SW_ADD_MATE_NO_ERROR,
+    SW_ANNOTATION_DISPLAY_DIMENSION,
     SW_BODY_SOLID,
     SCREW_FITS,
     SKETCH_STATUSES,
@@ -92,6 +94,8 @@ from .constants import (
     SW_FULLY_CONSTRAINED,
     SW_HOR_LINEAR_DIMENSION,
     SW_IMPORT_ENTIRE_MODEL,
+    SW_IMAGE_CAPTURE,
+    SW_IMAGE_CAPTURE_SCREEN,
     SW_INSERT_DIMENSIONS,
     SW_ISO_SCREW_CLEARANCES,
     SW_ISO_SOCKET_COUNTERSUNK,
@@ -6177,9 +6181,12 @@ class SolidWorksSession:
         depth, self._quiet_depth = self._quiet_depth, 0
         self._wake_all()
         busy = self._command_in_progress(False)
-        shown = {}
+        shown, capture = {}, None
         try:
             model = self._require_model()
+            # a person may have pictures saved as a print: 23811 x 16837 pixels, half a minute
+            capture = self._sw.GetUserPreferenceIntegerValue(SW_IMAGE_CAPTURE)
+            self._sw.SetUserPreferenceIntegerValue(SW_IMAGE_CAPTURE, SW_IMAGE_CAPTURE_SCREEN)
             extension = binding.wrap(model.Extension, self._mod.IModelDocExtension)
             if not show_planes:  # planes and axes run through the part and hide its shape
                 for toggle in (SW_TOGGLE_DISPLAY_PLANES, SW_TOGGLE_DISPLAY_AXES):
@@ -6192,6 +6199,8 @@ class SolidWorksSession:
                 extension.SetUserPreferenceToggle(toggle, 0, value)
             if shown:
                 model.GraphicsRedraw2()
+            if capture is not None:
+                self._sw.SetUserPreferenceIntegerValue(SW_IMAGE_CAPTURE, capture)
             self._command_in_progress(busy)
             self._quiet_depth = depth
 
@@ -6268,10 +6277,12 @@ class SolidWorksSession:
         """A 2D drawing of the current part, saved as PDF or as an editable .slddrw.
 
         Front, top and right views in European (first angle) projection plus an
-        isometric view, on an A4 sheet at the scale SolidWorks picks, with the
-        model's own dimensions, each shown once. The drawing refers to the part's
-        file, so the part must have been saved; unsaved changes show in a PDF
-        but not when a saved drawing is opened later.
+        isometric view, at the scale SolidWorks picks for A4, with the model's
+        own dimensions, each shown once, and a callout per Hole Wizard hole. The
+        sheet is A4, or the first larger size the views and their dimensions fit
+        on. The drawing refers to the part's file, so the part must have been
+        saved; unsaved changes show in a PDF but not when a saved drawing is
+        opened later.
         """
         fmt = os.path.splitext(path)[1].lstrip(".").lower()
         if fmt not in DRAWING_FORMATS:
@@ -6300,17 +6311,78 @@ class SolidWorksSession:
             view = binding.wrap(sheets.GetFirstView(), self._mod.IView)  # the sheet itself comes first
             view = binding.wrap(view.GetNextView(), self._mod.IView)
             while view is not None:
-                views.append(view.GetName2())
+                views.append(view)
                 view = binding.wrap(view.GetNextView(), self._mod.IView)
-            scale = binding.wrap(sheets.GetCurrentSheet(), self._mod.ISheet).GetProperties2()[2:4]
+            sheet = binding.wrap(sheets.GetCurrentSheet(), self._mod.ISheet)
+            size = self._lay_out_drawing(sheet, views)
+            scale = sheet.GetProperties2()[2:4]
+            names = [view.GetName2() for view in views]
             abs_path = os.path.abspath(path)
             self._write_via_saveas3(abs_path, drawing)
         finally:
             # saved, the drawing is named after the part ('holed_box - Sheet1'),
             # so the title it started with no longer closes it (verified)
             self._sw.CloseDoc(drawing.GetTitle())
-        return {"ok": True, "path": abs_path, "bytes": os.path.getsize(abs_path), "views": views,
-                "dimensions": len(dimensions), "scale": f"{scale[0]:g}:{scale[1]:g}"}
+        return {"ok": True, "path": abs_path, "bytes": os.path.getsize(abs_path), "views": names,
+                "dimensions": len(dimensions), "scale": f"{scale[0]:g}:{scale[1]:g}", "sheet": size}
+
+    def _lay_out_drawing(self, sheet, views) -> str:
+        """Place the front, top, right and isometric view with their dimensions
+        on the sheet, on a larger one when they do not fit; returns its size.
+
+        SolidWorks leaves room for the views, not for their dimensions: those
+        ended up beside the paper. A smaller scale is no way out, as it moves
+        the dimensions closer together while their text stays as large."""
+        boxes = [self._view_reach(view) for view in views]
+        for name, paper, width, height in DRAWING_SHEETS:
+            places = self._drawing_layout(boxes, width, height)
+            if places is None:
+                continue
+            if paper != SW_DWG_PAPER_A4:
+                sheet.SetSize(paper, width, height)
+            for view, place in zip(views, places):
+                view.Position = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, place)
+            return name
+        raise SolidWorksError("The views with their dimensions do not fit on an A0 sheet.")
+
+    def _view_reach(self, view) -> tuple:
+        """What a drawing view and its dimensions take around the view's place:
+        (left, low, right, high) in metres on paper. A dimension's place is the
+        middle of its text."""
+        x, y = view.Position[:2]
+        left, low, right, high = view.GetOutline()
+        for note in view.GetAnnotations() or ():
+            note = binding.wrap(note, self._mod.IAnnotation)
+            if note.GetType() != SW_ANNOTATION_DISPLAY_DIMENSION:
+                continue
+            shown = binding.wrap(note.GetSpecificAnnotation(), self._mod.IDisplayDimension)
+            wide, tall = (0.022, 0.009) if shown.IsHoleCallout() else (0.009, 0.009)
+            at_x, at_y = note.GetPosition()[:2]
+            left, right = min(left, at_x - wide), max(right, at_x + wide)
+            low, high = min(low, at_y - tall), max(high, at_y + tall)
+        return left - x, low - y, right - x, high - y
+
+    @staticmethod
+    def _drawing_layout(boxes, width, height, margin=0.008) -> list | None:
+        """Places for the front, top, right and isometric view on a sheet, or
+        None when they do not fit; pure, unit-tested. boxes: _view_reach of each.
+        First angle: top below front, right beside it, the isometric view last."""
+        front, top, right, iso = boxes
+        columns = [(min(front[0], top[0]), max(front[2], top[2])), (right[0], right[2]), (iso[0], iso[2])]
+        rows = [(top[1], top[3]), (min(front[1], right[1], iso[1]), max(front[3], right[3], iso[3]))]
+
+        def spread(spans, room):
+            gap = (room - sum(high - low for low, high in spans)) / (len(spans) + 1)
+            places, at = [], gap
+            for low, high in spans:
+                places.append(at - low)
+                at += high - low + gap
+            return places if gap >= margin else None
+
+        across, up = spread(columns, width), spread(rows, height)
+        if across is None or up is None:
+            return None
+        return [[across[0], up[1]], [across[0], up[0]], [across[1], up[1]], [across[2], up[1]]]
 
     # --- assemblies -----------------------------------------------------------
     #
