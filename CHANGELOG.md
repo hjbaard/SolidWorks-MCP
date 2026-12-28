@@ -15,6 +15,10 @@ All notable changes to this project are documented here. This project follows
 - `add_thread` cuts inch threads too: `3/8-16`, `0.3750-16` or `#10-24`, from
   SolidWorks' "Inch Die" and "Inch Tap" profiles, with the size checked
   against them.
+- `broken_features` and `failing_features` carry SolidWorks' own `message`
+  about the feature, in the language of its user interface: mostly the error
+  code is 1, "unknown", which says nothing. Left out when there is none. Code
+  71 now reads "the cut does not meet the part".
 
 ### Fixed
 - `make_drawing` left out where a Hole Wizard hole is and how large, without

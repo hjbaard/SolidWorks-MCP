@@ -99,5 +99,6 @@ def test_an_equation_that_breaks_a_feature_names_it(part):
     part.set_equations(['"R" = 2', f'"{radius}" = "R"'])
     broken = part.set_equation('"R" = 25')
     assert [f["name"] for f in broken["failing_features"]] == ["Round"] and not broken["rebuild_ok"]
+    assert broken["failing_features"][0]["message"]
     fixed = part.set_equation('"R" = 3')
     assert fixed["failing_features"] == [] and fixed["rebuild_ok"]
