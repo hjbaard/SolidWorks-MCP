@@ -1160,6 +1160,70 @@ def test_a_read_keeps_the_view_still_without_activating(s, monkeypatch):
     assert stilled == [s._model], "a read left its document's view drawing"
 
 
+def test_a_message_goes_with_the_feature_it_names():
+    about = SolidWorksSession._message_about
+    messages = ["Part1 - Rebuild Errors", "Round: old\r\n", "Round2: another feature\r\nHole : off the part \r\n",
+                "Round: the radius: too large\r\n", "Saved."]
+    assert about("Round", messages) == "the radius: too large"  # the last one
+    assert about("Hole", messages) == "off the part"
+    assert about("Hol", messages) is None and about("Roun.", messages) is None
+    assert about("Round", []) is None and about("Round", ["Round:"]) is None
+
+
+def test_one_text_can_flag_several_features():
+    """As SOLIDWORKS 2026 gave it for a hole whose face was gone."""
+    text = ("Esquisse2 dans Hole: Attention: N'a pas pu trouver la face ou le plan.\r\n"
+            "Hole: L'opération a échoué en raison de la géométrie.\r\n")
+    assert SolidWorksSession._message_about("Hole", [text]) == "L'opération a échoué en raison de la géométrie."
+
+
+class _FlaggedFeature:
+    def __init__(self, name, code, warning=False):
+        self.Name, self._error = name, (code, warning)
+
+    def GetTypeName2(self):
+        return "Fillet"
+
+    def GetErrorCode2(self):
+        return self._error
+
+
+class _MessageStack:
+    """SolidWorks' message stack: reading it empties it."""
+
+    def __init__(self, *texts):
+        self.texts = texts
+
+    def GetErrorMessages(self):
+        texts, self.texts = self.texts, None
+        return len(texts or ()), texts, None, None
+
+
+def _session_flagging(monkeypatch, stack, *features):
+    s = SolidWorksSession()
+    s._sw = stack
+    monkeypatch.setattr(s, "_iter_features", lambda: list(features))
+    return s
+
+
+def test_a_failing_feature_carries_solidworks_own_message(monkeypatch):
+    s = _session_flagging(monkeypatch, _MessageStack("Round: does not fit"), _FlaggedFeature("Block", 0),
+                          _FlaggedFeature("Round", 1), _FlaggedFeature("Hole", 71))
+    assert s._failing_features() == [
+        {"name": "Round", "type": "Fillet", "code": 1, "warning": False, "cause": "unknown", "message": "does not fit"},
+        {"name": "Hole", "type": "Fillet", "code": 71, "warning": False, "cause": "the cut does not meet the part"}]
+    assert "message" not in s._failing_features()[0], "someone else read the stack first: the message is left out"
+
+
+def test_messages_that_cannot_be_read_are_left_out(monkeypatch):
+    class Refusing:
+        def GetErrorMessages(self):
+            raise pythoncom.com_error(-2147467259, "Unspecified error", None, None)
+
+    s = _session_flagging(monkeypatch, Refusing(), _FlaggedFeature("Round", 1))
+    assert [f["cause"] for f in s._failing_features()] == ["unknown"]
+
+
 def test_a_missing_thread_library_names_the_folder_searched(tmp_path):
     """After an upgrade to SOLIDWORKS 2027 the thread profiles location still
     named the 2026 folder, which was gone: 'not found' alone did not say why."""

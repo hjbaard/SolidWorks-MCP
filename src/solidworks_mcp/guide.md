@@ -98,8 +98,9 @@ stray drag in SolidWorks can change the part.
   `set_equation('"W" = 40')`, then `set_equation('"width@Sketch1" = "W"')`;
   `set_equation('"W" = 45')` changes it again. `set_equations([...])` sets a
   list with one rebuild, and every result names the features that fail to
-  rebuild (`failing_features`): set a variable over a range to find where a
-  part breaks. `list_equations` marks equations left broken by a deleted
+  rebuild (`failing_features`), with SolidWorks' own `message` where it gives
+  one, in the language of its user interface: set a variable over a range to
+  find where a part breaks. `list_equations` marks equations left broken by a deleted
   feature; `delete_equation` removes them. An
   equation-driven dimension refuses `set_dimension` and names its equation. An
   angle (a revolve's, an angle mate's) is set in degrees; `list_dimensions`

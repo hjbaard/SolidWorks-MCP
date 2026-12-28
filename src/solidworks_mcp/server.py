@@ -739,7 +739,8 @@ async def set_dimension(dimension_name: str, value_mm: float) -> dict:
 
     This is the parametric edit at the heart of the correction loop. The result's
     broken_features names the features that fail since the change (a later cut
-    now off the part, a split whose bodies moved): fix or undo them first. Every
+    now off the part, a split whose bodies moved), with SolidWorks' own message
+    where it gives one, in its language: fix or undo them first. Every
     modelling tool returns its dimensions by role in `dimensions`. An angle (a
     revolve, an angle mate) takes degrees; list_dimensions shows the unit. A
     point's coordinate from the origin (a sketch's 'x3', 'y2') takes a sign,

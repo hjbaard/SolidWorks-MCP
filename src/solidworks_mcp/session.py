@@ -4418,11 +4418,13 @@ class SolidWorksSession:
         A value SolidWorks does not take is refused, the part left as it was.
         `broken_features` names the features that fail since the change (a
         later cut whose sketch now lies off the part, a split whose bodies
-        changed), with their error; fix or undo before going on.
+        changed), with their error and, as `message`, what SolidWorks itself
+        says about it; fix or undo before going on.
         """
         self._require_model()
         dim = self._dimension(dimension_name)
         failing_before = {f["name"] for f in self._failing_features()}
+        self._take_messages()  # what was there before is not about this change
         unit, to_system, from_system = self._dimension_unit(dim)
         coordinate = self._coordinate_of(dimension_name)
         if coordinate is None and unit == "mm" and value_mm < 0:
@@ -4497,6 +4499,7 @@ class SolidWorksSession:
             raise SolidWorksError(f"'{name}' adds material, and through all is for a cut: with nothing ahead of it "
                                   "SolidWorks makes it a metre long. Use depth_mm, or up_to='next'.")
         failing_before = {f["name"] for f in self._failing_features()}
+        self._take_messages()  # what was there before is not about this change
         end = {None: SW_END_COND_BLIND, "all": SW_END_COND_THROUGH_ALL, "next": SW_END_COND_UP_TO_NEXT}[up_to]
         data.SetEndCondition(True, end)
         if depth_mm is not None:
@@ -4505,7 +4508,8 @@ class SolidWorksSession:
         rebuilt_ok = bool(self._model.ForceRebuild3(False))
         failing = self._failing_features()
         now = self._extrusion_end(self._extrusion_data(feature))
-        reason = next((f["cause"] for f in failing if f["name"] == name), None)
+        reason = next((f["cause"] + (f" (SolidWorks: {f['message']})" if "message" in f else "")
+                       for f in failing if f["name"] == name), None)
         if reason is None and depth_mm is not None and taken and abs(now.get("depth_mm", 0.0) - depth_mm) >= 1e-6:
             depth = self._extrusion_depth_name(feature)
             reason = self._why_not_taken(depth, self._dimension(depth)) if depth else "it kept its depth"
@@ -4662,6 +4666,7 @@ class SolidWorksSession:
         eqmgr = self._equation_mgr()
         eqmgr.AutomaticSolveOrder = True
         journal, done = [], []
+        self._take_messages()  # what was there before is not about this change
         try:
             for text, name in zip(equations, names):
                 index = self._equation_index(eqmgr, name)
@@ -4733,6 +4738,7 @@ class SolidWorksSession:
                 listed = ", ".join(eqmgr.Equation(i) for i in range(count)) or "none"
                 raise SolidWorksError(f"No equation sets '{key}' (there are: {listed}).")
         text = eqmgr.Equation(index)
+        self._take_messages()  # what was there before is not about this change
         if eqmgr.Delete(index) < 0:
             raise SolidWorksError(f"SolidWorks refused to delete {text}.")
         rebuilt_ok = bool(model.ForceRebuild3(False))
@@ -4776,13 +4782,45 @@ class SolidWorksSession:
         """A feature's error code with what it means, where known; pure."""
         return {"code": code, "warning": bool(warning), "cause": FEATURE_ERRORS.get(code, f"SolidWorks error {code}")}
 
+    def _take_messages(self) -> list:
+        """SolidWorks' own messages since the last read, oldest first.
+
+        One stack of 20 for the whole SolidWorks session, in the language of
+        its user interface, and reading it empties it: another session may have
+        taken a message first, so a missing one is no error.
+        """
+        try:
+            _, texts, _, _ = self._sw.GetErrorMessages()
+        except pythoncom.com_error:
+            return []
+        return list(texts or ())
+
+    @staticmethod
+    def _message_about(name: str, messages: list) -> str | None:
+        """The last message about the feature `name`, which SolidWorks puts in
+        front ('Round: ...'), without that name; pure, unit-tested. One rebuild
+        gives one text with a line for every feature it flags."""
+        lines = [line for text in messages for line in str(text).splitlines()]
+        for line in reversed(lines):
+            match = re.match(re.escape(name) + r"\s*:\s*(.*\S)", line)
+            if match:
+                return match.group(1)
+        return None
+
     def _failing_features(self) -> list:
-        """The features that fail to rebuild (errors, not warnings), in tree order."""
+        """The features that fail to rebuild (errors, not warnings), in tree
+        order, each with SolidWorks' own `message` where there is one: code 1
+        alone says nothing. A tool empties the messages before its change."""
         failing = []
         for feat in self._iter_features():
             code, warning = feat.GetErrorCode2()
             if code and not warning:
                 failing.append({"name": feat.Name, "type": feat.GetTypeName2(), **self._error_entry(code, warning)})
+        messages = self._take_messages() if failing else []
+        for entry in failing:
+            message = self._message_about(entry["name"], messages)
+            if message:
+                entry["message"] = message
         return failing
 
     @_reads_only
@@ -5145,6 +5183,7 @@ class SolidWorksSession:
         # before the target's own sketch, so the two stay together in the tree
         place = min((f.Name for f in [target, *self._sub_features(target)] if f.Name in names), key=names.index)
         extension = binding.wrap(model.Extension, self._mod.IModelDocExtension)
+        self._take_messages()  # what was there before is not about this move
         along = []
         if not extension.ReorderFeature(feature.Name, place, SW_MOVE_BEFORE):
             later = self._later_parents(feature, place)

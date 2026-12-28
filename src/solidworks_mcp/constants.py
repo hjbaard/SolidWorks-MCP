@@ -33,6 +33,7 @@ FEATURE_ERRORS = {
     46: "over-defined: it fights another mate",
     47: "ill-defined",
     48: "broken: a face or edge it used is gone",
+    71: "the cut does not meet the part",
 }
 
 # swFeatureFilletType_e

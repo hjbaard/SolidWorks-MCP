@@ -12,6 +12,10 @@ All notable changes to this project are documented here. This project follows
   the feature cannot take is refused and the part left as it was;
   `second_end` shows the second direction, which stays, where there is one;
   `broken_features` names the other features that fail since the change.
+- `broken_features` and `failing_features` carry SolidWorks' own `message`
+  about the feature, in the language of its user interface: mostly the error
+  code is 1, "unknown", which says nothing. Left out when there is none. Code
+  71 now reads "the cut does not meet the part".
 
 ### Fixed
 - `make_drawing` left out where a Hole Wizard hole is and how large, without

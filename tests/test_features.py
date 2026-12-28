@@ -99,8 +99,28 @@ def test_set_dimension_names_the_features_it_breaks(part):
     assert narrower["applied"]
     broken = [f["name"] for f in narrower["broken_features"]]
     assert len(broken) == 1 and broken[0] != "BlockExtrude", f"the hole that lost its block was not named: {broken}"
+    [hole] = narrower["broken_features"]
+    assert (hole["code"], hole["cause"]) == (71, "the cut does not meet the part")
+    assert hole["message"] and not hole["message"].startswith(hole["name"])
     back = part.set_dimension(box["dimensions"]["width"], 40)
     assert back["broken_features"] == []
+
+
+def test_a_fillet_made_too_large_says_why(part, monkeypatch):
+    """Code 1 is "unknown"; SolidWorks' own message is not. It keeps messages
+    until they are read, so those of an earlier break are dropped first."""
+    part.add_box(40, 30, 10)
+    fillet = part.add_fillet(1, "all", name="Round")
+    [radius] = [d["name"] for d in part.list_dimensions(contains="Round")["dimensions"]]
+    for metres in (0.020, 0.001):  # broken and mended without a tool reading the messages
+        part._write_dimension(part._dimension(radius), metres)
+    taken, take = [], part._take_messages
+    monkeypatch.setattr(part, "_take_messages", lambda: taken.append(take()) or taken[-1])
+    [broken] = part.set_dimension(radius, 20)["broken_features"]
+    assert (broken["name"], broken["code"]) == (fillet["feature"], 1) and broken["message"]
+    earlier, own = taken
+    assert part._message_about("Round", earlier) and part._message_about("Round", own) == broken["message"]
+    assert part.set_dimension(radius, 1)["broken_features"] == []
 
 
 HOLE_AREA = math.pi * 2 ** 2  # diameter 4
