@@ -147,7 +147,9 @@ from .constants import (
     SW_WZD_STANDARD_ISO,
     SW_WZD_TAP,
     THREAD_PROFILE_EXTERNAL,
+    THREAD_PROFILE_EXTERNAL_INCH,
     THREAD_PROFILE_INTERNAL,
+    THREAD_PROFILE_INTERNAL_INCH,
     VIEWS,
 )
 from .errors import SolidWorksError
@@ -2313,17 +2315,44 @@ class SolidWorksSession:
 
     @staticmethod
     def _parse_thread_size(size) -> tuple:
-        """(diameter, pitch) in mm from an ISO metric size like 'M10x1.5'; pure."""
+        """(diameter, pitch) in mm from an ISO metric size like 'M10x1.5' or an
+        inch size like '3/8-16'; pure."""
+        inch = SolidWorksSession._parse_inch_size(size)
+        if inch:
+            return inch[1], inch[2]
         match = re.fullmatch(r"M(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", str(size))
         if not match:
             raise SolidWorksError(
-                f"Unknown thread size '{size}'. Use ISO metric notation like 'M10x1.5' or 'M3x0.5'."
+                f"Unknown thread size '{size}'. Use ISO metric notation like 'M10x1.5' or 'M3x0.5', "
+                f"or an inch size like '3/8-16' or '#10-24' (diameter, threads per inch)."
             )
         return float(match.group(1)), float(match.group(2))
 
     @staticmethod
+    def _parse_inch_size(size) -> tuple | None:
+        """(library name, diameter in mm, pitch in mm) of an inch size, None for
+        any other; pure. The libraries write 3/8-16 as '0.3750-16'; a numbered
+        size keeps its number ('#10-24') and is 0.060 + 0.013 n inch."""
+        match = re.fullmatch(
+            r"(?:#(?P<number>\d+)|(?P<decimal>\d*\.\d+)|(?:(?P<whole>\d+)[ -])?(?P<over>\d+)/(?P<under>[1-9]\d*)"
+            r"|(?P<inches>\d+))-(?P<tpi>[1-9]\d*(?:\.\d+)?)", str(size))
+        if not match:
+            return None
+        number, decimal, whole, over, under, inches, tpi = match.group(
+            "number", "decimal", "whole", "over", "under", "inches", "tpi")
+        if number:
+            diameter = 0.060 + 0.013 * int(number)
+        elif over:
+            diameter = int(whole or 0) + int(over) / int(under)
+        else:
+            diameter = float(decimal or inches)
+        name = f"#{int(number)}-{tpi}" if number else f"{diameter:.4f}-{tpi}"
+        return name, diameter * 25.4, 25.4 / float(tpi)
+
+    @staticmethod
     def _thread_minor_diameter(diameter_mm, pitch_mm) -> float:
-        """ISO basic minor diameter D1 = D - 2 * 5*sqrt(3)/16 * P (ISO 724); pure."""
+        """Basic minor diameter D1 = D - 2 * 5*sqrt(3)/16 * P, the same for ISO
+        metric (ISO 724) and unified inch threads (ASME B1.1); pure."""
         return diameter_mm - 5 * math.sqrt(3) / 8 * pitch_mm
 
     def _circular_edges_at(self, x_mm, y_mm, z_mm) -> list:
@@ -2345,14 +2374,15 @@ class SolidWorksSession:
     @_with_thread_profiles
     def add_thread(self, size: str, x_mm: float, y_mm: float, z_mm: float,
                    length_mm: float, internal: bool = False, name: str = "Thread") -> dict:
-        """Cut a real (printable) ISO metric thread with SolidWorks' Thread feature.
+        """Cut a real (printable) ISO metric or inch thread with SolidWorks' Thread feature.
 
-        size: ISO metric as SolidWorks names it, e.g. 'M10x1.5', 'M3x0.5', 'M10x1.0'.
+        size: ISO metric as SolidWorks names it, e.g. 'M10x1.5', 'M3x0.5', 'M10x1.0';
+        inch as diameter-threads per inch, e.g. '3/8-16', '0.3750-16', '#10-24'.
         (x_mm, y_mm, z_mm): centre of the circular edge where the thread starts --
         the end face of a rod (external) or the mouth of a hole (internal); the
         thread runs length_mm into the material, right-handed.
-        External: the rod must have the nominal diameter (M10 -> Ø10).
-        Internal: the hole must have the ISO basic minor diameter D - 1.0825*P
+        External: the rod must have the nominal diameter (M10 -> Ø10, 3/8 -> Ø9.525).
+        Internal: the hole must have the basic minor diameter D - 1.0825*P
         (M10x1.5 -> Ø8.376). SolidWorks shifts a tapped thread with the hole, so
         any other hole would give a wrong thread and is refused.
         """
@@ -2360,6 +2390,31 @@ class SolidWorksSession:
         if length_mm <= 0:
             raise SolidWorksError(f"length_mm must be > 0 (got {length_mm}).")
         diameter, pitch = self._parse_thread_size(size)
+
+        feat_mgr = binding.wrap(model.FeatureManager, self._mod.IFeatureManager)
+        data = binding.wrap(feat_mgr.CreateDefinition(SW_FM_SWEEP_THREAD), self._mod.IThreadFeatureData)
+        if data is None:
+            raise SolidWorksError("CreateDefinition gave no thread definition (needs SOLIDWORKS 2016 or later).")
+        data.InitializeThreadData()
+        inch = self._parse_inch_size(size)
+        asked = size
+        if inch:
+            size = inch[0]  # as the library names it
+            profile = THREAD_PROFILE_INTERNAL_INCH if internal else THREAD_PROFILE_EXTERNAL_INCH
+        else:
+            profile = THREAD_PROFILE_INTERNAL if internal else THREAD_PROFILE_EXTERNAL
+        library = self._use_thread_library(data, profile)
+        # SolidWorks accepts ANY size string and silently cuts garbage for an unknown
+        # one, so check it against the library's configurations (one per size).
+        sizes = list(self._sw.GetConfigurationNames(library) or ())
+        if size not in sizes:
+            nominal = size.split("-")[0] if inch else f"M{diameter:g}"
+            same = [s for s in sizes if s.startswith(f"{nominal}{'-' if inch else 'x'}")]
+            raise SolidWorksError(
+                f"'{asked}' is not a {profile} size. "
+                + (f"Valid {nominal} sizes: {same}." if same else f"Valid sizes: {sizes}.")
+            )
+
         needed = self._thread_minor_diameter(diameter, pitch) if internal else diameter
         what = "hole" if internal else "rod"
 
@@ -2371,27 +2426,10 @@ class SolidWorksSession:
             )
         edge, radius = min(edges, key=lambda e: abs(2 * e[1] - needed))
         if abs(2 * radius - needed) > self._THREAD_DIAMETER_TOLERANCE_MM:
-            hint = " Drill that ISO basic minor diameter first." if internal else ""
+            hint = " Drill that basic minor diameter first." if internal else ""
             raise SolidWorksError(
                 f"An {'internal' if internal else 'external'} {size} thread needs a Ø{needed:.3f} "
                 f"{what}, but the edge at ({x_mm:g}, {y_mm:g}, {z_mm:g}) is Ø{2 * radius:.3f}.{hint}"
-            )
-
-        feat_mgr = binding.wrap(model.FeatureManager, self._mod.IFeatureManager)
-        data = binding.wrap(feat_mgr.CreateDefinition(SW_FM_SWEEP_THREAD), self._mod.IThreadFeatureData)
-        if data is None:
-            raise SolidWorksError("CreateDefinition gave no thread definition (needs SOLIDWORKS 2016 or later).")
-        data.InitializeThreadData()
-        profile = THREAD_PROFILE_INTERNAL if internal else THREAD_PROFILE_EXTERNAL
-        library = self._use_thread_library(data, profile)
-        # SolidWorks accepts ANY size string and silently cuts garbage for an unknown
-        # one, so check it against the library's configurations (one per size).
-        sizes = list(self._sw.GetConfigurationNames(library) or ())
-        if size not in sizes:
-            same = [s for s in sizes if s.startswith(f"M{diameter:g}x")]
-            raise SolidWorksError(
-                f"'{size}' is not a {profile} size. "
-                + (f"Valid M{diameter:g} sizes: {same}." if same else f"Valid sizes: {sizes}.")
             )
         data.Edge = edge
         data.ThreadMethod = SW_THREAD_METHOD_CUT
@@ -2407,8 +2445,8 @@ class SolidWorksSession:
             )
         return self._finish_feature(thread, name, thread={
             "size": size,
-            "pitch_mm": pitch,
-            "major_diameter_mm": diameter,
+            "pitch_mm": round(pitch, 4),
+            "major_diameter_mm": round(diameter, 4),
             "minor_diameter_mm": round(self._thread_minor_diameter(diameter, pitch), 4),
             "length_mm": length_mm,
             "internal": internal,

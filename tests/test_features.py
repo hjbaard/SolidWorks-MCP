@@ -574,6 +574,41 @@ def test_internal_thread_cuts_the_iso_groove(part):
     )
 
 
+@pytest.mark.parametrize("size, name, inches, per_inch", [
+    ("3/8-16", "0.3750-16", 0.375, 16), ("#10-24", "#10-24", 0.190, 24)])
+def test_external_inch_thread_cuts_the_unified_groove(part, size, name, inches, per_inch):
+    # the unified basic profile is the ISO one, with the pitch from the threads per inch
+    d, p = inches * 25.4, 25.4 / per_inch
+    rod = vol(part.add_disc(d, 30))
+    result = part.add_thread(size, 0, 0, 30, 15)
+    assert result["thread"]["size"] == name
+    assert result["thread"]["pitch_mm"] == pytest.approx(p, abs=1e-4)
+    removed = rod - vol(result)
+    expected = 15 * _iso_groove_mm3_per_mm(d, p, p / 4, 7 * p / 8)
+    assert abs(removed - expected) < 0.002 * expected, (
+        f"removed {removed:.3f} mm^3; a {size} groove over 15 mm is {expected:.3f}"
+    )
+
+
+def test_internal_inch_thread_cuts_the_unified_groove(part):
+    d, p = 9.525, 25.4 / 16
+    part.add_box(30, 30, 20)
+    block = vol(part.add_hole(d - 5 * math.sqrt(3) / 8 * p, 15, 15))
+    removed = block - vol(part.add_thread("3/8-16", 15, 15, 20, 12, internal=True))
+    expected = 12 * _iso_groove_mm3_per_mm(d, p, 3 * p / 4, p / 8)
+    assert abs(removed - expected) < 0.002 * expected, (
+        f"removed {removed:.3f} mm^3; a 3/8-16 tapped groove over 12 mm is {expected:.3f}"
+    )
+
+
+@pytest.mark.parametrize("size, valid", [("3/8-17", "0.3750-16"), ("10-24", "#10-24")])
+def test_an_inch_size_not_in_the_library_is_refused(part, size, valid):
+    rod = vol(part.add_disc(9.525, 30))
+    with pytest.raises(SolidWorksError, match=valid):
+        part.add_thread(size, 0, 0, 30, 15)
+    assert vol(part.get_mass_properties()) == pytest.approx(rod)
+
+
 def test_a_thread_is_cut_while_the_profiles_folder_is_an_older_releases(part):
     """The setting an upgrade leaves behind; the user's own is put back."""
     sw = part._sw

@@ -84,12 +84,14 @@ SW_FEATURE_SCOPE_ALL_BODIES = 0
 
 # SolidWorks' own modelled thread: IFeatureManager.CreateDefinition(swFmSweepThread)
 # gives an IThreadFeatureData. The profile libraries (File Locations > Thread
-# Profiles) hold one configuration per valid size, e.g. 'M10x1.5'.
+# Profiles) hold one configuration per valid size, e.g. 'M10x1.5' or '0.3750-16'.
 SW_FM_SWEEP_THREAD = 87          # swFeatureNameID_e
 SW_THREAD_METHOD_CUT = 0         # swThreadMethod_e
 SW_THREAD_END_BLIND = 0          # swThreadEndCondition_e
 THREAD_PROFILE_EXTERNAL = "Metric Die"
 THREAD_PROFILE_INTERNAL = "Metric Tap"
+THREAD_PROFILE_EXTERNAL_INCH = "Inch Die"
+THREAD_PROFILE_INTERNAL_INCH = "Inch Tap"
 
 # Hole Wizard (IFeatureManager.HoleWizard5): SolidWorks' own standard tables.
 SW_WZD_COUNTERBORE = 0             # swWzdGeneralHoleTypes_e

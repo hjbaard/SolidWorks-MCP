@@ -12,6 +12,9 @@ All notable changes to this project are documented here. This project follows
   the feature cannot take is refused and the part left as it was;
   `second_end` shows the second direction, which stays, where there is one;
   `broken_features` names the other features that fail since the change.
+- `add_thread` cuts inch threads too: `3/8-16`, `0.3750-16` or `#10-24`, from
+  SolidWorks' "Inch Die" and "Inch Tap" profiles, with the size checked
+  against them.
 
 ### Fixed
 - `make_drawing` left out where a Hole Wizard hole is and how large, without
